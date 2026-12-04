@@ -1,0 +1,22 @@
+# Render blueprint: one always-on web service for Mercatus (participants and coordinators use the same address).
+services:
+  - type: web
+    name: mercatus
+    runtime: python
+    plan: starter            # always on; the free plan sleeps after 15 min and wipes the game
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    disk:
+      name: game-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: PIT_DATA
+        value: /data/game_state.json
+      - key: PIT_ALLOW_REMOTE_COORD
+        value: "1"
+      - key: PIT_COORD_PASSWORD
+        sync: false          # you type this in the Render dashboard when you create the service

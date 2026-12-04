@@ -9,6 +9,8 @@ from engine import Game, GameError, now
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("PIT_DATA", os.path.join(HERE, "game_state.json"))
 G = Game(DATA)
+if os.environ.get("PIT_COORD_PASSWORD"):      # cloud hosting: the coordinator password comes from the host's settings, never from the code
+    G.cfg["coordinator_password"] = os.environ["PIT_COORD_PASSWORD"].strip()
 app = FastAPI(title="Pit Trading Simulator")
 LAST_SEEN = {}   # country -> ts
 
