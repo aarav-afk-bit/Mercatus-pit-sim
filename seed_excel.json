@@ -1,0 +1,512 @@
+{
+ "comms": [
+  "Wheat",
+  "Gold",
+  "Steel",
+  "Oil",
+  "Coal",
+  "Textiles",
+  "Cement",
+  "Cotton",
+  "Automobiles",
+  "Animal livestock"
+ ],
+ "sector": [
+  "Agriculture",
+  "Mining & metals",
+  "Materials",
+  "Energy",
+  "Energy",
+  "Manufacturing",
+  "Materials",
+  "Agriculture",
+  "Manufacturing",
+  "Agriculture"
+ ],
+ "poll": [
+  1,
+  6,
+  7,
+  5,
+  5,
+  3,
+  9,
+  2,
+  6,
+  4
+ ],
+ "countries": [
+  "Aurelia",
+  "Boreas",
+  "Cindara",
+  "Dravia",
+  "Eldoria"
+ ],
+ "base": {
+  "Aurelia": {
+   "Wheat": 240,
+   "Gold": 4200,
+   "Steel": 2100,
+   "Oil": 1170,
+   "Coal": 1080,
+   "Textiles": 1680,
+   "Cement": 1120,
+   "Cotton": 720,
+   "Automobiles": 6500,
+   "Animal livestock": 1260
+  },
+  "Boreas": {
+   "Wheat": 580,
+   "Gold": 1950,
+   "Steel": 2250,
+   "Oil": 2340,
+   "Coal": 950,
+   "Textiles": 720,
+   "Cement": 1040,
+   "Cotton": 750,
+   "Automobiles": 7250,
+   "Animal livestock": 1120
+  },
+  "Cindara": {
+   "Wheat": 620,
+   "Gold": 4650,
+   "Steel": 2180,
+   "Oil": 2610,
+   "Coal": 910,
+   "Textiles": 1500,
+   "Cement": 520,
+   "Cotton": 700,
+   "Automobiles": 6250,
+   "Animal livestock": 540
+  },
+  "Dravia": {
+   "Wheat": 520,
+   "Gold": 3900,
+   "Steel": 1880,
+   "Oil": 2520,
+   "Coal": 460,
+   "Textiles": 1680,
+   "Cement": 1200,
+   "Cotton": 700,
+   "Automobiles": 3000,
+   "Animal livestock": 1300
+  },
+  "Eldoria": {
+   "Wheat": 560,
+   "Gold": 4350,
+   "Steel": 900,
+   "Oil": 2520,
+   "Coal": 950,
+   "Textiles": 1860,
+   "Cement": 1240,
+   "Cotton": 320,
+   "Automobiles": 7500,
+   "Animal livestock": 1300
+  }
+ },
+ "gen": {
+  "1": {
+   "Wheat": 1,
+   "Gold": 1,
+   "Steel": 1,
+   "Oil": 1,
+   "Coal": 1,
+   "Textiles": 1,
+   "Cement": 1,
+   "Cotton": 1,
+   "Automobiles": 1,
+   "Animal livestock": 1
+  },
+  "2": {
+   "Wheat": 1.25,
+   "Gold": 1,
+   "Steel": 1.1,
+   "Oil": 1.05,
+   "Coal": 1.1,
+   "Textiles": 1.05,
+   "Cement": 1.1,
+   "Cotton": 1.1,
+   "Automobiles": 1.05,
+   "Animal livestock": 1.1
+  },
+  "3": {
+   "Wheat": 1,
+   "Gold": 0.95,
+   "Steel": 1.15,
+   "Oil": 1.2,
+   "Coal": 1.3,
+   "Textiles": 1.05,
+   "Cement": 1.2,
+   "Cotton": 1.05,
+   "Automobiles": 1,
+   "Animal livestock": 1.1
+  },
+  "4": {
+   "Wheat": 1,
+   "Gold": 1,
+   "Steel": 1.05,
+   "Oil": 1.1,
+   "Coal": 1.1,
+   "Textiles": 1,
+   "Cement": 1.05,
+   "Cotton": 1,
+   "Automobiles": 0.95,
+   "Animal livestock": 1
+  }
+ },
+ "adj": {
+  "1": {
+   "Aurelia": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Boreas": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Cindara": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Dravia": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Eldoria": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   }
+  },
+  "2": {
+   "Aurelia": {
+    "Wheat": 1.83,
+    "Gold": 1,
+    "Steel": 0.43,
+    "Oil": 1.69,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 0.46
+   },
+   "Boreas": {
+    "Wheat": 0.41,
+    "Gold": 1.69,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 1.83,
+    "Cement": 0.5,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Cindara": {
+    "Wheat": 1,
+    "Gold": 0.39,
+    "Steel": 1,
+    "Oil": 0.45,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 1.69,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 1.83
+   },
+   "Dravia": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1,
+    "Oil": 1,
+    "Coal": 1.69,
+    "Textiles": 0.46,
+    "Cement": 1,
+    "Cotton": 0.43,
+    "Automobiles": 1.83,
+    "Animal livestock": 1
+   },
+   "Eldoria": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 1.83,
+    "Oil": 1,
+    "Coal": 0.44,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 1.69,
+    "Automobiles": 0.43,
+    "Animal livestock": 1
+   }
+  },
+  "3": {
+   "Aurelia": {
+    "Wheat": 2.25,
+    "Gold": 1,
+    "Steel": 0.79,
+    "Oil": 2.08,
+    "Coal": 0.42,
+    "Textiles": 1,
+    "Cement": 1,
+    "Cotton": 0.41,
+    "Automobiles": 1,
+    "Animal livestock": 0.79
+   },
+   "Boreas": {
+    "Wheat": 0.76,
+    "Gold": 2.08,
+    "Steel": 0.43,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 2.25,
+    "Cement": 0.85,
+    "Cotton": 1,
+    "Automobiles": 1,
+    "Animal livestock": 0.48
+   },
+   "Cindara": {
+    "Wheat": 0.39,
+    "Gold": 0.71,
+    "Steel": 1,
+    "Oil": 0.76,
+    "Coal": 1,
+    "Textiles": 1,
+    "Cement": 2.08,
+    "Cotton": 1,
+    "Automobiles": 0.52,
+    "Animal livestock": 2.25
+   },
+   "Dravia": {
+    "Wheat": 1,
+    "Gold": 0.5,
+    "Steel": 1,
+    "Oil": 0.43,
+    "Coal": 2.08,
+    "Textiles": 0.79,
+    "Cement": 1,
+    "Cotton": 0.79,
+    "Automobiles": 2.25,
+    "Animal livestock": 1
+   },
+   "Eldoria": {
+    "Wheat": 1,
+    "Gold": 1,
+    "Steel": 2.25,
+    "Oil": 1,
+    "Coal": 0.81,
+    "Textiles": 0.42,
+    "Cement": 0.39,
+    "Cotton": 2.08,
+    "Automobiles": 0.73,
+    "Animal livestock": 1
+   }
+  },
+  "4": {
+   "Aurelia": {
+    "Wheat": 2.25,
+    "Gold": 0.46,
+    "Steel": 1,
+    "Oil": 2.08,
+    "Coal": 0.71,
+    "Textiles": 0.43,
+    "Cement": 1,
+    "Cotton": 0.76,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   },
+   "Boreas": {
+    "Wheat": 1,
+    "Gold": 2.08,
+    "Steel": 0.73,
+    "Oil": 1,
+    "Coal": 1,
+    "Textiles": 2.25,
+    "Cement": 1,
+    "Cotton": 0.43,
+    "Automobiles": 0.41,
+    "Animal livestock": 0.88
+   },
+   "Cindara": {
+    "Wheat": 0.71,
+    "Gold": 1,
+    "Steel": 0.41,
+    "Oil": 1,
+    "Coal": 0.5,
+    "Textiles": 1,
+    "Cement": 2.08,
+    "Cotton": 1,
+    "Automobiles": 0.88,
+    "Animal livestock": 2.25
+   },
+   "Dravia": {
+    "Wheat": 1,
+    "Gold": 0.85,
+    "Steel": 1,
+    "Oil": 0.79,
+    "Coal": 2.08,
+    "Textiles": 1,
+    "Cement": 0.4,
+    "Cotton": 1,
+    "Automobiles": 2.25,
+    "Animal livestock": 0.45
+   },
+   "Eldoria": {
+    "Wheat": 0.43,
+    "Gold": 1,
+    "Steel": 2.25,
+    "Oil": 0.46,
+    "Coal": 1,
+    "Textiles": 0.71,
+    "Cement": 0.71,
+    "Cotton": 2.08,
+    "Automobiles": 1,
+    "Animal livestock": 1
+   }
+  }
+ },
+ "targets": {
+  "1": {
+   "Wheat": 200,
+   "Gold": 35,
+   "Steel": 100,
+   "Oil": 80,
+   "Coal": 160,
+   "Textiles": 120,
+   "Cement": 130,
+   "Cotton": 130,
+   "Automobiles": 25,
+   "Animal livestock": 100
+  },
+  "2": {
+   "Wheat": 200,
+   "Gold": 35,
+   "Steel": 100,
+   "Oil": 80,
+   "Coal": 160,
+   "Textiles": 120,
+   "Cement": 130,
+   "Cotton": 130,
+   "Automobiles": 25,
+   "Animal livestock": 100
+  },
+  "3": {
+   "Wheat": 200,
+   "Gold": 35,
+   "Steel": 100,
+   "Oil": 65,
+   "Coal": 130,
+   "Textiles": 120,
+   "Cement": 130,
+   "Cotton": 130,
+   "Automobiles": 25,
+   "Animal livestock": 100
+  },
+  "4": {
+   "Wheat": 200,
+   "Gold": 40,
+   "Steel": 100,
+   "Oil": 65,
+   "Coal": 130,
+   "Textiles": 120,
+   "Cement": 130,
+   "Cotton": 130,
+   "Automobiles": 30,
+   "Animal livestock": 100
+  }
+ },
+ "rs": {
+  "1": {
+   "pollution": 0,
+   "limit": 5500,
+   "penalty": 40,
+   "bonus": 1
+  },
+  "2": {
+   "pollution": 0,
+   "limit": 5500,
+   "penalty": 40,
+   "bonus": 1
+  },
+  "3": {
+   "pollution": 1,
+   "limit": 5500,
+   "penalty": 40,
+   "bonus": 0
+  },
+  "4": {
+   "pollution": 1,
+   "limit": 5500,
+   "penalty": 40,
+   "bonus": 0
+  }
+ },
+ "tiers": [
+  [
+   0,
+   0
+  ],
+  [
+   0.4,
+   400000
+  ],
+  [
+   0.6,
+   600000
+  ],
+  [
+   0.8,
+   800000
+  ],
+  [
+   1,
+   1000000
+  ]
+ ],
+ "weights": {
+  "Achievement of production targets": 0.4,
+  "Budget management": 0.3,
+  "Trade effectiveness": 0.15,
+  "Strategic adaptability": 0.15
+ },
+ "start_budget": 1000000
+}

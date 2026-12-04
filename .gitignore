@@ -1,0 +1,7 @@
+game_state.json
+game_state.json.bak-*
+*.log
+__pycache__/
+.venv/
+*.pyc
+results*.xlsx

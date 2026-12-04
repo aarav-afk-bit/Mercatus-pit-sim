@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pit Trading — Coordinator</title><link rel="stylesheet" href="/static/style.css">
+<style>
+.top .tab{padding:6px 12px}
+table.ed input{width:100%;min-width:60px;padding:4px 6px}
+table.ed td{padding:3px 4px}
+.hl{background:#fffbe6}
+.kpi{display:flex;gap:22px;flex-wrap:wrap}.kpi div b{font-size:22px;display:block}
+.round{border:1px solid var(--line);border-radius:10px;padding:10px;min-width:230px;flex:1;background:#fafbfe}
+.round.cur{border-color:var(--acc);box-shadow:0 0 0 2px #dbe7ff}
+.pg td input{width:74px}
+th.srt{cursor:pointer}
+.sticky1{position:sticky;left:0;background:#fff;z-index:2}
+.chip{display:inline-block;background:#eef2fb;border-radius:6px;padding:1px 7px;margin:1px;font-size:12px}
+</style></head>
+<body>
+<div id="login" class="wrap" style="max-width:420px;margin-top:10vh">
+  <div class="card"><h1>Coordinator</h1><p class="mute">This screen only opens on the host laptop.</p>
+  <p><input id="pw" type="password" placeholder="Coordinator password" style="width:100%"></p>
+  <p><button id="lb" style="width:100%">Open control panel</button></p><p id="le" class="bad"></p></div>
+</div>
+
+<div id="app" style="display:none">
+  <div class="top">
+    <span class="title" id="ttl"></span>
+    <span id="tabs" class="row" style="gap:5px"></span>
+    <span class="spacer"></span>
+    <span class="small" id="net"></span>
+    <span class="small">View round:</span><span id="rsel" class="row" style="gap:4px"></span>
+  </div>
+  <div class="wrap" style="max-width:1500px" id="view"></div>
+</div>
+<div id="toastbox"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>(n==null||isNaN(n))?'–':Math.round(n).toLocaleString('en-IN');
+const pct=x=>Math.round((x||0)*100)+'%';
+let TOKEN=sessionStorage.getItem('pit_ctoken'), S=null, TAB=localStorage.getItem('pit_ctab')||'control', RND=null, NET=null, offset=0, needRender=false, SORT={k:'name',d:1}, DETAIL=null, PG=null;
+function toast(m,err){const t=document.createElement('div');t.className='toast'+(err?' err':'');t.textContent=m;$('#toastbox').appendChild(t);setTimeout(()=>t.remove(),err?6000:2200)}
+async function api(path,body){
+  const o={headers:{'Content-Type':'application/json','X-Token':TOKEN||''}};
+  if(body!==undefined){o.method='POST';o.body=JSON.stringify(body)}
+  const r=await fetch(path,o);let j={};try{j=await r.json()}catch(e){}
+  if(r.status==401){sessionStorage.removeItem('pit_ctoken');location.reload();throw new Error('login')}
+  if(!r.ok)throw new Error(j.error||j.detail||('Error '+r.status));return j;
+}
+async function D(action,body,ok){try{const j=await api('/api/c/do/'+action,body||{});if(ok)toast(ok);await load();return j||true}catch(e){toast(e.message,true);return false}}
+$('#lb').onclick=async()=>{try{const r=await fetch('/api/c/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('#pw').value})});const j=await r.json();if(!r.ok)throw new Error(j.detail||'Wrong password');TOKEN=j.token;sessionStorage.setItem('pit_ctoken',TOKEN);start()}catch(e){$('#le').textContent=e.message}};
+$('#pw').onkeydown=e=>{if(e.key==='Enter')$('#lb').click()};
+if(TOKEN)start();
+async function start(){$('#login').style.display='none';$('#app').style.display='';try{NET=await api('/api/c/network')}catch(e){}await load();setInterval(async()=>{if(!NET||!NET.public_url||!NET.coord_url){try{NET=await api('/api/c/network');render()}catch(e){}}},4000);setInterval(watch,1000);setInterval(tickT,500)}
+let lastV=-1,loading=false;
+async function watch(){try{const o=await api('/api/c/online');if(S){const sig=JSON.stringify([o.online,o.joined]);S.online=o.online;S.joined=o.joined;S.last_seen=o.last_seen;if(sig!==S._psig){S._psig=sig;if(TAB==='players'&&!typing()&&!loading)rPlayers($('#view'))}}if(o.version!==lastV&&!loading)await load();else if(S){updOnline()}}catch(e){}}
+async function load(){loading=true;try{S=await api('/api/c/state'+(RND?('?round='+RND):''));lastV=S.version;offset=S.server_time-Date.now()/1000;if(!RND)RND=S.round;render()}finally{loading=false}}
+function updOnline(){document.querySelectorAll('[data-on]').forEach(e=>e.classList.toggle('on',S.online.includes(e.dataset.on)));const c=$('#onc');if(c)c.textContent=S.online.length}
+function typing(){const a=document.activeElement;return !!a&&['INPUT','SELECT','TEXTAREA'].includes(a.tagName)&&a.id!=='pw'}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(needRender&&!typing()){needRender=false;render()}},120));
+const TABS=[['control','Control'],['players','Players'],['make','Who makes what'],['countries','Countries'],['pit','Pit & trades'],['auction','Auction'],['news','News'],['prices','Prices'],['setup','Setup'],['score','Scoreboard'],['log','Log']];
+function render(){
+  if(typing()){needRender=true;return}
+  $('#ttl').textContent=S.config.title+' — Coordinator';
+  $('#tabs').innerHTML=TABS.map(t=>`<button class="tab ${TAB===t[0]?'on':''}" data-t="${t[0]}">${t[1]}</button>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;localStorage.setItem('pit_ctab',TAB);render()});
+  $('#rsel').innerHTML=S.rounds.map(r=>`<button class="tab ${r.round===S.round?'on':''}" data-r="${r.round}" ${r.enabled?'':'title="not built yet"'}>R${r.round}</button>`).join('')+`<button class="tab ${TAB==='score'?'on':''}" onclick="TAB='score';localStorage.setItem('pit_ctab',TAB);render()" title="Overall scoreboard">★ Final scores</button>`;
+  document.querySelectorAll('#rsel .tab[data-r]').forEach(b=>b.onclick=()=>{RND=+b.dataset.r;load()});
+  $('#net').innerHTML=NET?('Participant link: '+(NET.public_url?`<b style="user-select:all">${NET.public_url}</b> <button class="sec sm" onclick="navigator.clipboard.writeText('${NET.public_url}');toast('Link copied')">Copy</button>`:'<span class="mute">(public link starting…)</span> ')+' · Wi-Fi: '+NET.ips.map(i=>`<b>http://${i}:${NET.port}/</b>`).join(' or ')+(NET.coord_url?' &nbsp;·&nbsp; Coordinator link: <b style="user-select:all">'+NET.coord_url+'/coordinator</b> <button class="sec sm" onclick="navigator.clipboard.writeText(\''+NET.coord_url+'/coordinator\');toast(\'Link copied\')">Copy</button>':'')+' &nbsp;·&nbsp; online <b id="onc">'+S.online.length+'</b>'):'';
+  const v=$('#view');
+  ({control:rControl,players:rPlayers,make:rMake,countries:rCountries,pit:rPit,auction:rAuction,news:rNews,prices:rPrices,setup:rSetup,score:rScore,log:rLog})[TAB](v);
+  if(DETAIL)renderDetail();
+}
+function modalOpen(){return !!document.querySelector('.modal')}
+const RI=r=>S.rounds.find(x=>x.round===r);
+function tickT(){document.querySelectorAll('[data-end]').forEach(e=>{const end=+e.dataset.end;if(!end){e.textContent='';return}const l=Math.max(0,Math.round(end-(Date.now()/1000+offset)));e.textContent=l<=0?"time's up":Math.floor(l/60)+':'+String(l%60).padStart(2,'0');e.classList.toggle('low',l<=60)})}
+const selOpts=(arr,sel,all)=>(all?`<option value="*" ${sel==='*'?'selected':''}>All countries</option>`:'')+arr.map(a=>`<option ${a===sel?'selected':''}>${esc(a)}</option>`).join('');
+const cn=()=>S.config.countries.map(c=>c.name), mn=()=>S.config.commodities.map(c=>c.name);
+
+// ============================================================ CONTROL
+function rControl(v){
+  const rows=S.rows, ri=RI(S.round);
+  const locked=rows.filter(r=>r.locked).length, online=rows.filter(r=>S.online.includes(r.name)).length;
+  let h='<div class="card"><h2>Rounds</h2><div class="row" style="align-items:stretch">';
+  S.rounds.forEach(r=>{
+    const prev=r.round>1?RI(r.round-1).phase:'closed';
+    let btns='';
+    if(!r.enabled)btns='<span class="mute small">Not built yet (auction round — coming later)</span>';
+    else if(r.phase==='locked')btns=`<button ${prev==='closed'?'':'disabled'} onclick="D('release',{round:${r.round}},'Round ${r.round} released')">▶ Release round </button>`;
+    else if(r.phase==='auction')btns=`<div class="small mute" style="margin-bottom:6px">Auction phase: collect sealed bids, allot the patents in the Auction tab, then start production.</div><button class="ok" onclick="D('start_production',{round:${r.round}},'Production open')">▶ Start production</button>`;
+    else if(r.phase==='news')btns=`<div class="small mute" style="margin-bottom:6px">News phase: publish the news in the News tab, then start production.</div><button class="ok" onclick="D('start_production',{round:${r.round}},'Production open')">▶ Start production</button>`;
+    else if(r.phase==='production')btns=`<button class="ok" onclick="if(confirm('Lock everyone\\'s production and open the pit?'))D('open_trading',{round:${r.round}})">🔔 Open the pit (lock production)</button>`;
+    else if(r.phase==='trading')btns=`<button class="warn" onclick="if(confirm('Close the round and finalise results?'))D('close',{round:${r.round}})">■ Close round</button> <button class="sec sm" onclick="D('reopen_production',{round:${r.round}})">← back to production</button>`;
+    else btns=`<button class="sec sm" onclick="D('reopen_trading',{round:${r.round}})">Re-open trading</button>`;
+    const reset=(r.enabled&&r.phase!=='locked')?` <button class="sec sm" onclick="if(confirm('Wipe ALL data of round ${r.round} (plans, trades)?'))D('reset_round',{round:${r.round}})">Reset</button>`:'';
+    const timer=(r.phase==='production'||r.phase==='trading')?`<div class="small" style="margin-top:6px">⏱ <span class="timer" data-end="${r.phase_end||0}"></span> <input type="number" id="tm${r.round}" placeholder="min" style="width:60px;padding:3px"> <button class="sec sm" onclick="D('timer',{round:${r.round},minutes:+$('#tm${r.round}').value})">Set timer</button></div>`:'';
+    h+=`<div class="round ${r.round===S.current_round?'cur':''}"><div class="row" style="justify-content:space-between"><b>${esc(r.title)}</b><span class="pill ${r.phase}">${r.phase}</span></div><div class="small mute" style="margin:4px 0">${r.pollution_active?'🌱 carbon cost in unit prices · ':''}${r.news_round?'📰 news flashes · ':''}</div><div>${btns}${reset}</div>${timer}</div>`;
+  });
+  h+='</div></div>';
+  const warn=[];mn().forEach(m=>{const n=cn().filter(c=>(S.config.can_make[String(S.round)][c]||[]).includes(m)).length;if(n<2&&(S.targets[m]||0)>0)warn.push(`${m}: ${n} producer${n==1?'':'s'}`)});
+  if(warn.length)h+=`<div class="card" style="background:#fff4e0"><b class="warn">⚠ Check producers for Round ${S.round}:</b> ${warn.join(' · ')} — too few countries can make these, so targets may be unreachable. Fix in “Who makes what”.</div>`;
+  if(RI(S.round).phase!=='locked'){
+    const T=S.targets, W=S.weights;
+    h+=`<div class="card"><div class="row" style="justify-content:space-between"><h2>Live status — Round ${S.round}</h2>
+      <div class="kpi small"><div><b>${online}/${rows.length}</b>online</div><div><b>${locked}/${rows.length}</b>production locked</div><div><b>${rows.filter(r=>r.t&&r.t.loan>0).length}</b>in loan</div>
+      <div><b>${pct(rows.reduce((a,r)=>a+(r.t?r.t.achievement:0),0)/(rows.length||1))}</b>avg target met</div></div></div>`;
+    h+=countryTable(rows)+'</div>';
+  } else h+='<div class="card mute">Release a round to see live status.</div>';
+  v.innerHTML=h;tickT();wireSort();
+}
+function countryTable(rows){
+  const k=SORT.k, d=SORT.d;
+  const val=r=>({name:r.name,locked:r.locked?1:0,used:r.t?r.t.spend:0,left:r.t?r.t.left:0,loan:r.t?r.t.loan:0,poll:r.pollution,ach:r.t?r.t.achievement:0,short:r.short,avail:r.t?r.t.available:0})[k];
+  rows=rows.slice().sort((a,b)=>{const x=val(a),y=val(b);return (x>y?1:x<y?-1:0)*d});
+  const pol=RI(S.round).pollution_active;
+  const th=(key,l,n)=>`<th class="srt ${n?'n':''}" data-k="${key}">${l}${SORT.k===key?(SORT.d>0?' ▲':' ▼'):''}</th>`;
+  let h='<div class="scroll"><table><thead><tr><th></th>'+th('name','Country')+'<th>Team</th>'+th('avail','Available',1)+th('used','Used',1)+th('left','Left',1)+th('loan','Loan',1)+(pol?th('poll','Pollution',1):'')+th('ach','Target met',1)+th('short','Items short',1)+th('locked','Locked')+'<th></th></tr></thead><tbody>';
+  rows.forEach(r=>{const t=r.t||{};
+    h+=`<tr><td><span class="dot ${S.online.includes(r.name)?'on':''}" data-on="${esc(r.name)}"></span></td><td><b>${esc(r.name)}</b></td><td class="small">${esc(r.team)}</td><td class="n">${fmt(t.available)}</td><td class="n">${fmt(t.spend)}</td><td class="n ${t.left<0?'bad':''}">${fmt(t.left)}</td><td class="n ${t.loan?'bad':''}">${t.loan?fmt(t.loan):''}${r.loan_over_cap?' ⚠':''}</td>`+(pol?`<td class="n ${r.pollution>RI(S.round).pollution_limit?'bad':''}">${fmt(r.pollution)}${t.penalty?` (fine ${fmt(t.penalty)})`:''}</td>`:'')+`<td class="n">${pct(t.achievement)}</td><td class="n">${r.short}</td><td>${r.locked?'<span class="pill tag-ok">locked</span>':'<span class="pill tag-warn">open</span>'}</td><td><button class="sec sm" onclick="openDetail('${esc(r.name).replace(/'/g,"\\'")}')">Open</button></td></tr>`});
+  return h+'</tbody></table></div>';
+}
+function wireSort(){document.querySelectorAll('th.srt').forEach(t=>t.onclick=()=>{const k=t.dataset.k;if(SORT.k===k)SORT.d*=-1;else{SORT.k=k;SORT.d=1}render()})}
+
+// ============================================================ PLAYERS
+function ago(ts){if(!ts)return '';const s=Math.max(0,Math.round(Date.now()/1000+offset-ts));return s<60?s+'s ago':s<3600?Math.floor(s/60)+'m ago':Math.floor(s/3600)+'h ago'}
+function rPlayers(v){
+  const J=S.joined||{}, O=S.online||[], LS=S.last_seen||{}, cs=S.config.countries;
+  const st=c=>O.includes(c.name)?'on':(J[c.name]?'off':'no');
+  const nOn=cs.filter(c=>st(c)==='on').length, nJ=cs.filter(c=>J[c.name]).length, nNo=cs.length-nJ;
+  const col={on:['#e8f6ec','#2e9e58','Online'],off:['#fff6e0','#d99a1c','Joined — offline'],no:['#f1f1f1','#aaa','Not joined']};
+  let h=`<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Players</h2><p class="small mute">Who has logged in. Updates live. "Online" = the player's screen has been in touch in the last few seconds.</p></div>
+   <div class="kpi small"><div><b style="color:#2e9e58">${nOn}</b>online now</div><div><b>${nJ}/${cs.length}</b>joined</div><div><b class="${nNo?'bad':''}">${nNo}</b>not joined yet</div></div></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:10px">`;
+  cs.forEach(c=>{const k=st(c),j=J[c.name],[bg,bd,lbl]=col[k];
+    h+=`<div style="background:${bg};border:2px solid ${bd};border-radius:10px;padding:10px">
+      <div class="row" style="justify-content:space-between"><b>${esc(c.name)}</b><span class="small" style="color:${bd};font-weight:700">● ${lbl}</span></div>
+      <div class="small mute">${esc(c.team||'')}</div>
+      <div class="small" style="margin-top:4px">Code: <b style="user-select:all;letter-spacing:1px">${esc(c.code)}</b></div>
+      <div class="small mute">${j?`First joined ${new Date(j.first*1000).toLocaleTimeString()} · ${j.logins} login${j.logins==1?'':'s'}${LS[c.name]?` · seen ${ago(LS[c.name])}`:''}`:'Waiting for them to log in…'}</div>
+      ${j?`<div style="margin-top:6px"><button class="sec sm" onclick="if(confirm('Log ${esc(c.name).replace(/'/g,"\\'")} out? They can log back in with their code.'))D('kick',{country:'${esc(c.name).replace(/'/g,"\\'")}'},'Logged out')">Log out</button></div>`:''}
+    </div>`});
+  h+=`</div><div class="row" style="margin-top:12px"><button class="sec sm" onclick="if(confirm('Clear the joined history? (Players stay logged in and will show again as soon as they next load.)'))D('clear_joined',{},'Cleared')">Clear joined history</button></div></div>`;
+  v.innerHTML=h;
+}
+
+// ============================================================ WHO MAKES WHAT
+function rMake(v){
+  const r=S.round; 
+  const ms=mn(), cs=cn(), CM=S.config.can_make[String(r)], started=RI(r).phase!=='locked';
+  const cnt={};ms.forEach(m=>cnt[m]=cs.filter(c=>(CM[c]||[]).includes(m)).length);
+  let h=`<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Who can produce what — Round ${r}</h2>
+   <p class="small mute">Tick the commodities each country is able to produce this round. Countries must obtain everything else by trading with the countries that can make it. Participants are never told who can make what.</p></div>
+   <div class="row"><span class="small">Auto-assign</span><input id="apc" type="number" min="1" max="${ms.length}" value="3" style="width:60px"><span class="small">per country</span><button class="sm" ${started?'disabled':''} onclick="if(confirm('Replace this round\'s assignments with a balanced random assignment (cheapest producers first)?'))D('auto_assign',{round:${r},per_country:+$('#apc').value},'Assigned')">Auto-assign</button>
+   <select id="cps">${[1,2,3].filter(x=>x!==r).map(x=>`<option value="${x}">from Round ${x}</option>`).join('')}</select><button class="sec sm" ${started?'disabled':''} onclick="D('copy_can_make',{src:+$('#cps').value,dst:${r}},'Copied')">Copy</button></div></div>
+   <div class="scroll"><table class="ed"><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}</th>`).join('')+'<th class="n"># makes</th></tr></thead><tbody>';
+  cs.forEach(c=>{const L=CM[c]||[];h+=`<tr><td class="sticky1"><b>${esc(c)}</b></td>`+ms.map(m=>{const on=L.includes(m);return `<td class="n" style="text-align:center;${on?'background:#e8f6ec':''}"><input type="checkbox" style="width:auto;min-width:0" ${on?'checked':''} onchange="D('can_make',{round:${r},country:'${esc(c)}',commodity:'${esc(m)}',on:this.checked})"></td>`}).join('')+`<td class="n"><b>${L.length}</b></td></tr>`});
+  h+=`<tr class="hl"><td class="sticky1"><b>Producers</b></td>`+ms.map(m=>`<td class="n"><b class="${cnt[m]<2?'bad':''}">${cnt[m]}</b></td>`).join('')+'<td></td></tr>';
+  h+='</tbody></table></div><p class="small mute">You can edit assignments any time, but not remove a commodity from a country that has already planned production of it. Excel import/export (Prices tab) includes these grids.</p></div>';
+  // ---- making costs (only for allowed commodities)
+  const P=S.config.prices[String(r)];
+  h+=`<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Making cost per unit — Round ${r}</h2>
+   <p class="small mute">Set what it costs each country to make one unit of each commodity it is allowed to produce. Only the ticked cells above can be edited here; saves on change. Round 2 news flashes are applied on top.</p></div>
+   <div class="row small">Set all producers of <select id="mcm">${selOpts(ms)}</select> to <input id="mcv" type="number" min="0" value="1000" style="width:90px"> <button class="sm" ${S.config.prices_locked!==false?'disabled title="Prices are locked - unlock on the Prices tab"':''} onclick="bulkCost()">Apply</button></div></div>
+   <div class="scroll"><table class="ed pg"><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}</th>`).join('')+'</tr></thead><tbody>';
+  cs.forEach(c=>{const L=CM[c]||[];h+=`<tr><td class="sticky1"><b>${esc(c)}</b></td>`+ms.map(m=>L.includes(m)?`<td style="background:#e8f6ec"><input type="number" min="0" value="${P[c][m]}" data-c="${esc(c)}" data-m="${esc(m)}"${S.config.prices_locked!==false?' disabled':''} onchange="setPrice(this)"></td>`:'<td class="n mute" style="text-align:center;opacity:.3">—</td>').join('')+'</tr>'});
+  v.innerHTML=h+'</tbody></table></div></div>';
+}
+async function bulkCost(){const m=$('#mcm').value,val=+$('#mcv').value,r=S.round,CM=S.config.can_make[String(r)],grid={};
+  cn().forEach(c=>{if((CM[c]||[]).includes(m))grid[c]={[m]:val}});if(!Object.keys(grid).length){alert('No country can make '+m+' this round.');return}await D('prices',{round:r,grid},'Costs updated')}
+
+// ============================================================ COUNTRIES (holdings overview + detail)
+function rCountries(v){
+  const ms=mn(), T=S.targets;
+  let h=`<div class="card"><h2>Everything, everywhere — Round ${S.round}</h2><p class="mute small">Holding / target for every country. Red = short of target. Click a country name to open its full detail (and edit anything).</p><div class="scroll"><table><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}<br><span class="mute">tgt ${fmt(T[m]||0)}</span></th>`).join('')+'</tr></thead><tbody>';
+  S.rows.forEach(r=>{h+=`<tr><td class="sticky1"><b style="cursor:pointer;color:var(--acc)" onclick="openDetail('${esc(r.name).replace(/'/g,"\\'")}')">${esc(r.name)}</b></td>`+ms.map(m=>{const x=r.hold[m],tg=(r.targets||T)[m]||0;const bad=tg>0&&x.final<tg;return `<td class="n ${bad?'bad':'ok'}" title="price ${fmt(r.prices[m])}">${fmt(x.final)}${x.reserved?'*':''}</td>`}).join('')+'</tr>'});
+  h+='</tbody></table></div><p class="small mute">* includes stock reserved in trades pending your validation. Hover a cell for that country\'s unit price.</p></div>';
+  h+=`<div class="card"><h2>Unit prices in force — Round ${S.round}</h2><div class="scroll"><table><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}</th>`).join('')+'</tr></thead><tbody>';
+  const best={};ms.forEach(m=>best[m]=Math.min(...S.rows.map(r=>r.prices[m])));
+  S.rows.forEach(r=>{h+=`<tr><td class="sticky1"><b>${esc(r.name)}</b></td>`+ms.map(m=>`<td class="n ${r.prices[m]===best[m]?'ok':''}" style="${r.prices[m]===best[m]?'font-weight:700':''}">${fmt(r.prices[m])}</td>`).join('')+'</tr>'});
+  h+='</tbody></table></div><p class="small mute">Green = cheapest producer of that commodity.</p></div>';
+  h+=`<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Targets by country — Round ${S.round}</h2><p class="small mute">Change any country's target for any commodity (saves on change). Yellow = differs from the round default shown in the header; clear a cell or press ↺ to go back to the default. Round defaults are edited in Setup.</p></div><button class="sec sm" onclick="if(confirm('Reset ALL country targets in round ${S.round} to the round default?'))D('reset_country_targets',{round:${S.round}},'Reset')">↺ Reset all</button></div><div class="scroll"><table class="ed"><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}<br><span class="mute">default ${fmt(T[m]||0)}</span></th>`).join('')+'<th></th></tr></thead><tbody>';
+  S.rows.forEach(r=>{const tt=r.targets||T;h+=`<tr><td class="sticky1"><b>${esc(r.name)}</b></td>`+ms.map(m=>{const ov=(tt[m]||0)!==(T[m]||0);return `<td ${ov?'class="hl"':''}><input type="number" min="0" value="${tt[m]||0}" style="width:78px" onchange="setCT('${esc(r.name)}','${esc(m)}',this.value,${T[m]||0})"></td>`}).join('')+`<td><button class="sec sm" title="reset this country to the defaults" onclick="D('reset_country_targets',{round:${S.round},country:'${esc(r.name)}'})">↺</button></td></tr>`});
+  h+='</tbody></table></div></div>';
+  v.innerHTML=h;
+}
+function setCT(country,comm,val,def){D('country_target',{round:S.round,country,commodity:comm,value:(val===''||+val===def)?null:+val})}
+function openDetail(name){DETAIL=name;renderDetail()}
+async function renderDetail(){
+  if(!DETAIL)return; if(typing())return;
+  const r=S.rows.find(x=>x.name===DETAIL); if(!r){DETAIL=null;return}
+  const c=S.config.countries.find(x=>x.name===DETAIL), t=r.t||{}, T=r.targets||S.targets, W=S.weights, ph=RI(S.round).phase;
+  const pol=RI(S.round).pollution_active;
+  let h=`<div class="box" style="max-width:980px"><div class="row" style="justify-content:space-between"><h2>${esc(r.name)} <span class="mute small">${esc(r.team)}</span></h2><button class="sec sm" onclick="closeDetail()">Close ✕</button></div>
+   <div class="row small"><span>Join code: <b>${esc(c.code)}</b></span><span>Round ${S.round} · <span class="pill ${ph}">${ph}</span></span>
+   <button class="sm ${r.locked?'sec':'ok'}" ${ph==='production'?'':'disabled'} onclick="D('lock_plan',{country:'${esc(r.name)}',round:${S.round},lock:${!r.locked}})">${r.locked?'Unlock production':'Lock production'}</button></div>
+   <div class="row" style="gap:26px;margin:10px 0" class="kpi"><div>Available <b>${fmt(t.available)}</b></div><div>Used <b>${fmt(t.spend)}</b></div><div>Left <b class="${t.left<0?'bad':''}">${fmt(t.left)}</b></div><div>Loan <b class="${t.loan?'bad':''}">${fmt(t.loan)}</b></div><div>Repaying <b>${fmt(t.repay)}</b></div><div>Bonus <b>${fmt(t.bonus)}</b></div><div>Target met <b>${pct(t.achievement)}</b></div></div>
+   <div class="scroll" style="max-height:44vh"><table class="ed"><thead><tr><th>Commodity</th><th class="n">Unit price</th>${pol?'<th class="n">Pollution</th>':''}<th class="n">Qty to produce</th><th class="n">Target (editable)</th><th class="n">Received</th><th class="n">Given</th><th class="n">Holding</th><th class="n">Met</th></tr></thead><tbody>`;
+  S.config.commodities.forEach(cm=>{const m=cm.name,x=r.hold[m],tg=T[m]||0;h+=`<tr><td><b>${esc(m)}</b></td><td class="n">${fmt(r.prices[m])}</td>${pol?`<td class="n">${cm.pollution}</td>`:''}<td style="width:100px">${(r.can||[]).includes(m)?`<input type="number" min="0" value="${x.prod}" onchange="D('set_qty',{country:'${esc(r.name)}',round:${S.round},qty:{'${esc(m)}':+this.value}})">`:'<span class="mute small">cannot make</span>'}</td><td style="width:90px"><input type="number" min="0" value="${tg}" title="this country's target (default ${S.targets[m]||0})" onchange="setCT('${esc(r.name)}','${esc(m)}',this.value,${S.targets[m]||0})"></td><td class="n">${fmt(x.recv)}</td><td class="n">${fmt(x.given)}</td><td class="n"><b class="${tg>0&&x.final<tg?'bad':'ok'}">${fmt(x.final)}</b></td><td class="n">${tg?pct(Math.min(Math.max(x.final,0),tg)/tg):'–'}</td></tr>`});
+  h+='</tbody></table></div>';
+  const adj=S.adjust.filter(a=>a.country===r.name);
+  h+=`<h3 style="margin-top:12px">Budget adjustments</h3>${adj.map(a=>`<div class="small">R${a.round}: <b>${a.amount>0?'+':''}${fmt(a.amount)}</b> ${esc(a.note)} <button class="sec sm" onclick="D('delete_adjust',{id:${a.id}})">remove</button></div>`).join('')||'<div class="small mute">none</div>'}
+   <div class="row" style="margin-top:6px"><select id="adr">${[1,2,3].map(x=>`<option value="${x}" ${x===S.round?'selected':''}>Round ${x}</option>`).join('')}</select><input id="ada" type="number" placeholder="± credits" style="width:120px"><input id="adn" placeholder="note" style="width:220px"><button class="sm" onclick="D('adjust',{country:'${esc(r.name)}',round:+$('#adr').value,amount:+$('#ada').value,note:$('#adn').value},'Adjustment added')">Add</button></div></div>`;
+  let m=$('#dmodal'); if(!m){m=document.createElement('div');m.id='dmodal';m.className='modal';document.body.appendChild(m);m.onclick=e=>{if(e.target===m)closeDetail()}}
+  m.innerHTML=h;
+}
+function closeDetail(){DETAIL=null;const m=$('#dmodal');if(m)m.remove();if(needRender){needRender=false}render()}
+
+// ============================================================ PIT
+function rPit(v){
+  const W=S.weights, r=S.round, val=(c,q)=>q*(W[c]||0);
+  const trades=S.trades.filter(t=>t.round===r).slice().reverse(), offers=S.offers.filter(o=>o.round===r&&o.status==='open'), props=S.proposals.filter(p=>p.round===r&&p.status==='pending');
+  let h=`<div class="grid2"><div class="card"><h2>Record a deal done in the pit</h2><p class="small mute">Participants trade out loud; enter the deal here and it counts immediately (round ${r} must be in trading). A country can only give what it holds. Participants see it in their trade log.</p>
+   <div class="row"><select id="m_a" onchange="holdHint()">${selOpts(cn())}</select> gives <input id="m_aq" type="number" style="width:80px"><select id="m_ag" onchange="holdHint()">${selOpts(mn())}</select> <span class="small mute" id="h_a"></span></div>
+   <div class="row" style="margin-top:6px"><select id="m_b" onchange="holdHint()">${selOpts(cn())}</select> gives <input id="m_bq" type="number" style="width:80px"><select id="m_bg" onchange="holdHint()">${selOpts(mn())}</select> <span class="small mute" id="h_b"></span></div>
+   <p><button onclick="D('manual_trade',{round:${r},a:$('#m_a').value,a_give:$('#m_ag').value,a_qty:+$('#m_aq').value,b:$('#m_b').value,b_give:$('#m_bg').value,b_qty:+$('#m_bq').value},'Trade recorded')">Record trade</button></p></div>
+   <div class="card"><h2>Open offers on the board (${offers.length})</h2>${offers.map(o=>`<div class="offer"><div class="what"><b>${esc(o.poster)}</b> gives ${fmt(o.give_qty)} ${esc(o.give)} for ${fmt(o.want_qty)} ${esc(o.want)}</div><button class="sec sm" onclick="D('cancel_offer',{id:${o.id}})">Remove</button></div>`).join('')||'<span class="mute">none</span>'}
+   <h3 style="margin-top:10px">Pending proposals (${props.length})</h3>${props.map(p=>`<div class="small">${esc(p.frm)} → ${esc(p.to)}: ${fmt(p.give_qty)} ${esc(p.give)} for ${fmt(p.want_qty)} ${esc(p.want)}</div>`).join('')||'<span class="mute">none</span>'}</div></div>`;
+  h+=`<div class="card"><h2>Trades — Round ${r} (${trades.length})</h2>${S.config.require_validation?'<p class="small warn">Validation mode ON: trades wait for your approval.</p>':''}<div class="scroll"><table><thead><tr><th>#</th><th>Country A</th><th>A gives</th><th class="n">Qty</th><th>Country B</th><th>B gives</th><th class="n">Qty</th><th class="n">Value A→B / B→A</th><th>Status</th><th></th></tr></thead><tbody>`;
+  trades.forEach(t=>{const va=val(t.a_give,t.a_qty),vb=val(t.b_give,t.b_qty),ratio=va&&vb?Math.max(va,vb)/Math.min(va,vb):0;
+    h+=`<tr><td>${t.id}</td><td>${esc(t.a)}</td><td>${esc(t.a_give)}</td><td class="n">${fmt(t.a_qty)}</td><td>${esc(t.b)}</td><td>${esc(t.b_give)}</td><td class="n">${fmt(t.b_qty)}</td><td class="n small ${ratio>2?'warn':''}">${fmt(va)} / ${fmt(vb)}${ratio>2?' ⚠ lopsided':''}</td><td><span class="pill ${t.status==='executed'?'tag-ok':t.status==='pending'?'tag-warn':'tag-bad'}">${t.status}</span> <span class="small mute">${esc(t.source)}</span></td><td class="nowrap">${t.status==='pending'?`<button class="ok sm" onclick="D('validate_trade',{id:${t.id}})">Validate</button> `:''}${t.status!=='voided'?`<button class="bad sm" onclick="if(confirm('Void trade #${t.id}?'))D('void_trade',{id:${t.id}})">Void</button>`:''}</td></tr>`});
+  v.innerHTML=h+'</tbody></table></div></div>';holdHint();
+}
+
+function holdHint(){[['a','m_a','m_ag'],['b','m_b','m_bg']].forEach(([k,c,m])=>{const r=(S.rows||[]).find(x=>x.name===$('#'+c).value),h=r&&r.hold[$('#'+m).value],el=$('#h_'+k);if(el)el.textContent=h?'(holds '+fmt(h.free)+' free)':''})}
+// ============================================================ NEWS
+function rNews(v){
+  let h='<div class="card"><div class="row" style="justify-content:space-between"><h2>News flashes</h2><button onclick="editNews()">+ New news item</button></div><p class="small mute">News is a story shown on every participant screen (it does not change prices by itself - change prices on the Prices tab). Each round opens in a news phase if it has news items; publish them, then press Start production on the Control tab. Rounds with no news go straight to production.</p>';
+  S.news.forEach(n=>{
+    h+=`<div class="offer" style="align-items:flex-start"><div class="what"><b>${esc(n.headline)}</b> <span class="pill">Round ${n.round}</span> ${n.published?'<span class="pill tag-ok">published</span>':'<span class="pill">draft</span>'}<div class="small">${esc(n.body)}</div></div>
+     <div class="nowrap">${n.published?`<button class="sec sm" onclick="D('unpublish_news',{id:${n.id}})">Withdraw</button>`:`<button class="ok sm" onclick="D('publish_news',{id:${n.id}},'Published')">📢 Publish now</button> <button class="sec sm" onclick="editNews(${n.id})">Edit</button> <button class="sec sm" onclick="if(confirm('Delete?'))D('delete_news',{id:${n.id}})">Delete</button>`}</div></div>`});
+  v.innerHTML=h+'</div>';
+}
+function rAuction(v){
+  const A=S.auction,rd=RI(4);
+  let h=`<div class="card"><h2>Patent auction (Round 4) — ${rd.phase==='auction'?'<span class="pill news">bidding open</span>':rd.phase==='locked'?'<span class="pill">not started</span>':'<span class="pill">closed</span>'}</h2><p class="small mute">Closed auction: participants submit sealed bids on their own screens. You see every bid here, highest first; equal bids are ranked by who sent theirs first. Press <b>Allot</b> next to a bid to give that team the patent; the amount is cut from its budget straight away. Afterwards change prices yourself on the Prices tab (unlock first). Present the patents in your slides; the names below are what teams see.</p><table><thead><tr><th>Patent shown to teams</th><th>Description (optional)</th><th>Min bid</th><th></th></tr></thead><tbody>`;
+  A.patents.forEach(p=>{h+=`<tr><td><input id="pn${p.id}" value="${esc(p.name)}" style="width:180px"></td><td><input id="pd${p.id}" value="${esc(p.desc)}" style="width:320px"></td><td><input id="pm${p.id}" type="number" min="0" value="${p.min_bid||0}" style="width:100px"></td><td></td></tr>`});
+  h+=`</tbody></table><p><button onclick="savePatents()">Save patents</button></p></div>`;
+  A.patents.forEach(p=>{
+    const TS=(A.bid_ts||{})[String(p.id)]||{},bids=Object.entries(A.bids[String(p.id)]||{}).sort((a,b)=>b[1]-a[1]||(TS[a[0]]||0)-(TS[b[0]]||0));
+    h+=`<div class="card"><div class="row" style="justify-content:space-between"><h3>${esc(p.name)}</h3>${p.status==='allotted'?`<span><span class="pill tag-ok">Allotted to ${esc(p.winner)} for ${fmt(p.price)}</span> <button class="sec sm" onclick="if(confirm('Un-allot and return the money?'))D('unallot_patent',{id:${p.id}},'Un-allotted')">Un-allot</button></span>`:'<span class="pill">open</span>'}</div>`;
+    h+=bids.length?`<table><thead><tr><th>#</th><th>Team</th><th class="n">Bid</th><th>Sent at</th><th></th></tr></thead><tbody>${bids.map(([c,a],i)=>`<tr><td>${i+1}</td><td>${esc(c)}${i===0?' <span class="pill tag-ok">highest</span>':''}</td><td class="n">${fmt(a)}</td><td class="small mute">${TS[c]?new Date(TS[c]*1000).toLocaleTimeString():''}</td><td>${p.status==='open'?`<button class="ok sm" onclick="D('allot_patent',{id:${p.id},country:'${esc(c).replace(/'/g,"\\'")}',price:${a}},'Allotted')">Allot at this bid</button> `:''}<button class="sec sm" onclick="D('clear_bid',{id:${p.id},country:'${esc(c).replace(/'/g,"\\'")}'})">remove bid</button></td></tr>`).join('')}</tbody></table>`:'<p class="small mute">No bids yet.</p>';
+    if(p.status==='open')h+=`<div class="row small" style="margin-top:8px">Or allot manually: <select id="ac${p.id}">${selOpts(cn())}</select> for <input id="ap${p.id}" type="number" min="0" style="width:110px" placeholder="price"> <button class="sm" onclick="allotManual(${p.id})">Allot</button></div>`;
+    h+='</div>';
+  });
+  v.innerHTML=h;
+}
+function savePatents(){D('patents',{rows:S.auction.patents.map(p=>({id:p.id,name:$('#pn'+p.id).value,desc:$('#pd'+p.id).value,min_bid:+$('#pm'+p.id).value||0}))},'Saved')}
+function allotManual(id){const price=+$('#ap'+id).value;if(!(price>=0)||$('#ap'+id).value===''){toast('Enter a price',true);return}D('allot_patent',{id,country:$('#ac'+id).value,price},'Allotted')}
+let NE=null;
+function editNews(id){
+  NE=id?JSON.parse(JSON.stringify(S.news.find(n=>n.id===id))):{headline:'',body:'',round:S.config.rounds['2'].news_round?2:2,effects:[]};
+  drawNE();
+}
+function drawNE(){
+  let m=$('#nmodal');if(!m){m=document.createElement('div');m.id='nmodal';m.className='modal';document.body.appendChild(m)}
+  const rows=NE.effects.map((e,i)=>`<tr><td><select onchange="NE.effects[${i}].commodity=this.value">${selOpts(mn(),e.commodity)}</select></td><td><select onchange="NE.effects[${i}].country=this.value">${selOpts(cn(),e.country,true)}</select></td><td><input type="number" step="0.5" value="${Math.round((e.factor-1)*1000)/10}" style="width:80px" onchange="NE.effects[${i}].factor=1+(+this.value)/100"> %</td><td><button class="sec sm" onclick="NE.effects.splice(${i},1);drawNE()">✕</button></td></tr>`).join('');
+  m.innerHTML=`<div class="box" style="max-width:760px"><h2>${NE.id?'Edit':'New'} news item</h2>
+   <p><input id="nh" value="${esc(NE.headline)}" placeholder="Headline" style="width:100%"></p>
+   <p><textarea id="nb" rows="3" placeholder="Story shown to everyone (don't reveal other countries' prices)" style="width:100%">${esc(NE.body)}</textarea></p>
+   <p>Applies in <select id="nr">${[1,2,3].map(x=>`<option value="${x}" ${x===NE.round?'selected':''}>Round ${x}</option>`).join('')}</select></p>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="sec" onclick="$('#nmodal').remove()">Cancel</button><button onclick="saveNE()">Save</button></div></div>`;
+}
+async function saveNE(){NE.headline=$('#nh').value;NE.body=$('#nb').value;NE.round=+$('#nr').value;if(await D('save_news',NE,'Saved'))$('#nmodal').remove()}
+
+// ============================================================ PRICES
+function rPrices(v){
+  const r=S.round; 
+  const ms=mn(), P=S.config.prices[String(r)], LK=S.config.prices_locked!==false, DS=LK?' disabled':'';
+  let h=`<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Start-of-round unit prices / making costs — Round ${r} ${LK?'🔒':'🔓'}</h2><p class="small mute">Fixed price per country (this is the cost per unit to make it) per commodity, from the Mercatus workbook. The table always shows the round you have selected, and each round uses its own prices automatically when it is released. ${LK?'<b>Locked</b> - nothing here can be changed until you press Unlock.':'<b style="color:#b45309">Unlocked</b> - edits save on change. Lock it again when you are done.'} Faded cells = that country cannot produce the commodity this round.</p></div>
+   <div class="row"><button class="${LK?'':'sec'}" onclick="lockPrices(${LK?'false':'true'})">${LK?'🔓 Unlock prices to edit':'🔒 Lock prices'}</button>${LK?'':`<a class="btn sec" style="text-decoration:none;color:inherit" href="/api/c/export/setup?t=${TOKEN}">⬇ Excel template</a><label class="btn sec" style="cursor:pointer">⬆ Import Excel<input type="file" accept=".xlsx" style="display:none" onchange="importX(this)"></label>`}</div></div>
+   <div class="row small" style="margin-bottom:8px;${LK?'display:none':''}">Quick change: <select id="qc">${selOpts(['(all commodities)'].concat(ms))}</select> for <select id="qk">${selOpts(cn(),'*',true)}</select> by <input id="qp" type="number" value="10" style="width:70px"> % <button class="sm" onclick="quickPrice()">Apply</button></div>
+   <div class="scroll"><table class="ed pg"><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}</th>`).join('')+'</tr></thead><tbody>';
+  cn().forEach(c=>{h+=`<tr><td class="sticky1"><b>${esc(c)}</b></td>`+ms.map(m=>`<td style="${(S.config.can_make[String(r)][c]||[]).includes(m)?'':'opacity:.35'}"><input type="number" min="0" value="${P[c][m]}" data-c="${esc(c)}" data-m="${esc(m)}"${DS} onchange="setPrice(this)"></td>`).join('')+'</tr>'});
+  const w=S.weights;h+=`<tr class="hl"><td class="sticky1"><b>World average (target weight)</b></td>`+ms.map(m=>`<td class="n">${fmt(w[m])}</td>`).join('')+'</tr>';
+  h+='</tbody></table></div></div>';
+  // ---- base unit costs: only used to weight target achievement (workbook section 3)
+  const BC=S.config.base_costs||S.config.prices['1'];
+  h+=`<div class="card"><h2>Base unit cost (target weights)</h2><p class="small mute">Like section 3 of the workbook: the world average of these costs is the value weight of each commodity when target achievement is scored (a missed car costs more than a missed bushel of wheat). They do not change what countries pay; changing them only changes the scoring weights.</p>
+   <div class="scroll"><table class="ed pg"><thead><tr><th class="sticky1">Country</th>`+ms.map(m=>`<th class="n">${esc(m)}</th>`).join('')+'</tr></thead><tbody>';
+  cn().forEach(c=>{h+=`<tr><td class="sticky1"><b>${esc(c)}</b></td>`+ms.map(m=>`<td><input type="number" min="0" value="${(BC[c]||{})[m]??0}" data-c="${esc(c)}" data-m="${esc(m)}"${DS} onchange="D('base_costs',{grid:{[this.dataset.c]:{[this.dataset.m]:+this.value}}})"></td>`).join('')+'</tr>'});
+  h+='</tbody></table></div></div>';
+  // ---- balance checks (workbook sections 10 and 11)
+  const BL=S.balance||{A:{},B:{}}, rs=Object.keys(BL.B||{});
+  if(rs.length){
+    const tb=cn().reduce((a,c)=>a+0,0);
+    h+=`<div class="card"><h2>Balance checks</h2><p class="small mute">Same checks as sections 10 and 11 of the workbook, at the prices and targets in force right now. <b>A</b>: what it would cost a country to make ALL its targets by itself, against its starting budget (above budget = it must trade or borrow). <b>B</b>: is the game solvable: the whole world's cost if each commodity is made by its cheapest producer, against all countries' starting budgets added up (headroom should stay positive).</p>
+     <table><thead><tr><th>Round</th><th class="n">World cost at cheapest producers</th><th class="n">Total starting budgets</th><th class="n">Headroom</th><th class="n">Countries above budget if self-sufficient</th></tr></thead><tbody>`;
+    rs.forEach(r=>{const b=BL.B[r],a=BL.A[r]||{};const over=S.config.countries.filter(x=>(a[x.name]||0)>x.budget).length;h+=`<tr><td>Round ${r}</td><td class="n">${fmt(b.cost)}</td><td class="n">${fmt(b.budget)}</td><td class="n ${b.headroom<0?'bad':''}">${fmt(b.headroom)} ${b.headroom<0?'⚠':'✔'}</td><td class="n">${over} of ${S.config.countries.length}</td></tr>`});
+    h+='</tbody></table></div>';
+  }
+  v.innerHTML=h;
+}
+async function lockPrices(l){if(!l&&!confirm('Unlock prices? Changing prices mid-game changes what countries pay.'))return;await D('prices_lock',{locked:l},l?'Prices locked':'Prices unlocked')}
+async function setPrice(el){await D('prices',{round:S.round,grid:{[el.dataset.c]:{[el.dataset.m]:+el.value}}})}
+async function quickPrice(){const m=$('#qc').value,k=$('#qk').value,f=1+(+$('#qp').value)/100,P=S.config.prices[String(S.round)],grid={};
+  cn().forEach(c=>{if(k!=='*'&&k!==c)return;grid[c]={};mn().forEach(x=>{if(m==='(all commodities)'||m===x)grid[c][x]=Math.round(P[c][x]*f)})});await D('prices',{round:S.round,grid},'Prices updated')}
+function importX(inp){const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=async()=>{const b64=rd.result.split(',')[1];const j=await D('import',{b64});if(j&&j.notes)alert(j.notes.join('\n'))};rd.readAsDataURL(f)}
+
+// ============================================================ SETUP
+function rSetup(v){
+  const c=S.config, ms=c.commodities;
+  const tog=(k,l)=>`<label class="row" style="gap:6px"><input type="checkbox" ${c[k]?'checked':''} onchange="D('settings',{${k}:this.checked})"> ${l}</label>`;
+  let h=`<div class="grid2"><div class="card"><h2>Game settings</h2>
+   <table class="ed">
+   <tr><td>Title</td><td><input value="${esc(c.title)}" onchange="D('settings',{title:this.value})"></td></tr>
+   <tr><td>Coordinator password</td><td><input value="${esc(c.coordinator_password)}" onchange="D('settings',{coordinator_password:this.value})"></td></tr>
+   <tr><td>Loan interest rate</td><td><input type="number" step="0.5" value="${Math.round(c.loan_rate*1000)/10}" onchange="D('settings',{loan_rate:this.value/100})"> %</td></tr>
+   <tr><td>Max loan per country (blank = unlimited)</td><td><input type="number" value="${c.loan_cap==null?'':c.loan_cap}" onchange="D('settings',{loan_cap:this.value})"></td></tr>
+   <tr><td>Default production timer (min, 0 = none)</td><td><input type="number" value="${c.production_minutes}" onchange="D('settings',{production_minutes:this.value})"></td></tr>
+   <tr><td>Default trading timer (min, 0 = none)</td><td><input type="number" value="${c.trading_minutes}" onchange="D('settings',{trading_minutes:this.value})"></td></tr>
+   <tr><td>Max open pit offers per country</td><td><input type="number" value="${c.max_open_offers}" onchange="D('settings',{max_open_offers:this.value})"></td></tr></table>
+   ${tog('require_validation','Trades need my validation before they count')}${tog('auto_advance','Auto-advance phases when the timer runs out')}${tog('show_rankings','Show leaderboard to participants (after a round closes)')}${tog('participant_trading','Let participants post offers / send proposals in the app (off = you record deals in “Pit &amp; trades”)')}
+   <h3 style="margin-top:12px">Budget bonus after every round (target achievement ≥ → bonus credits, added to the budget)</h3>
+   <div class="row small" style="margin-bottom:6px">Bonus base amount <input type="number" style="width:130px" value="${c.bonus_base||1500000}" onchange="D('settings',{bonus_base:+this.value},'Bonus tiers recalculated')"> (each tier is a % of this, from your handwritten table)</div>
+   <table class="ed">${c.bonus_tiers.map((t,i)=>`<tr><td><input type="number" step="5" value="${t[0]*100}" onchange="saveTiers()" class="tt"> %</td><td><input type="number" value="${t[1]}" onchange="saveTiers()" class="tb"></td><td><button class="sec sm" onclick="rmTier(${i})">✕</button></td></tr>`).join('')}</table><button class="sec sm" onclick="addTier()">+ tier</button>
+   <h3 style="margin-top:12px">Final score weights</h3><div class="row small">${[['achievement','Targets'],['budget','Budget'],['trade','Trade']].map(w=>`${w[1]} <input type="number" step="5" style="width:64px" value="${Math.round(c.weights[w[0]]*100)}" onchange="saveW()" class="ww" data-k="${w[0]}">%`).join(' ')}</div>
+  </div>
+  <div class="card"><h2>Rounds</h2><div class="scroll"><table class="ed"><thead><tr><th></th>${[1,2,3,4].map(r=>`<th>R${r}</th>`).join('')}</tr></thead><tbody>
+   ${rrow('Title','title','text')}${rrow('Carbon cost on (adds to unit cost)','pollution_active','chk')}${rrow('Carbon cost per pollution point, per unit made','penalty_per_unit','num')}${rrow('Bonus awarded after round','bonus_on','chk')}${rrow('Extra funding at round start','topup','num')}${rrow('Round has news flashes','news_round','chk')}</tbody></table></div>
+   <p class="small mute">Round 2 default extra funding of 200,000 comes from your Boreas sheet (budget opening of Round 2 = carried budget + 200,000). Set it to 0 if that was not intended.</p>
+   <h3>Danger zone</h3><div class="row"><button class="warn" onclick="if(confirm('Wipe all rounds, trades and plans but keep setup?'))D('reset_game',{},'Game reset')">Reset game (keep setup)</button><button class="bad" onclick="if(confirm('Restore factory defaults? This erases ALL your edits.'))D('reset_all',{},'Defaults restored')">Restore defaults</button></div></div></div>`;
+  // countries
+  h+=`<div class="card"><div class="row" style="justify-content:space-between"><h2>Countries (${c.countries.length})</h2><div class="row"><button class="sec sm" onclick="addCountry()">+ Add country</button><button class="sec sm" onclick="if(confirm('Generate new codes for everyone? Players are logged out.'))D('regen_codes',{},'New codes')">New join codes</button><button class="sec sm" onclick="printCodes()">🖨 Print join sheet</button></div></div>
+   <div class="scroll" style="max-height:50vh"><table class="ed"><thead><tr><th>Country name</th><th>Team / participant</th><th>Starting budget</th><th>Join code</th><th></th></tr></thead><tbody>${c.countries.map(x=>`<tr><td><input value="${esc(x.name)}" onchange="D('rename_country',{old:'${esc(x.name)}',new:this.value})"></td><td><input value="${esc(x.team)}" onchange="D('countries',{rows:[{name:'${esc(x.name)}',team:this.value}]})"></td><td><input type="number" value="${x.budget}" onchange="D('countries',{rows:[{name:'${esc(x.name)}',budget:this.value}]})"></td><td><input value="${esc(x.code)}" onchange="D('countries',{rows:[{name:'${esc(x.name)}',code:this.value}]})"></td><td><button class="sec sm" onclick="if(confirm('Delete ${esc(x.name)}?'))D('delete_country',{name:'${esc(x.name)}'})">✕</button></td></tr>`).join('')}</tbody></table></div>
+   <div class="row small" style="margin-top:6px">Set every budget to <input id="allb" type="number" value="1000000" style="width:120px"><button class="sm" onclick="D('countries',{rows:cn().map(n=>({name:n,budget:+$('#allb').value}))},'All budgets set')">Apply to all</button></div></div>`;
+  h+=`<div class="card"><div class="row" style="justify-content:space-between"><h2>Commodities (${ms.length}) &amp; production targets</h2><button class="sec sm" onclick="addComm()">+ Add commodity</button></div>
+   <div class="scroll"><table class="ed"><thead><tr><th>Commodity</th><th>Sector</th><th>Pollution / unit</th><th>Target R1</th><th>Target R2</th><th>Target R3</th><th class="n">World avg price</th><th></th></tr></thead><tbody>${ms.map(m=>`<tr><td><input value="${esc(m.name)}" onchange="D('rename_commodity',{old:'${esc(m.name)}',new:this.value})"></td><td><input value="${esc(m.sector)}" onchange="D('commodities',{rows:[{name:'${esc(m.name)}',sector:this.value}]})"></td><td><input type="number" value="${m.pollution}" onchange="D('commodities',{rows:[{name:'${esc(m.name)}',pollution:this.value}]})"></td>${[1,2,3].map(r=>`<td><input type="number" value="${(c.targets[r]||{})[m.name]||0}" onchange="D('targets',{round:${r},targets:{'${esc(m.name)}':this.value}})"></td>`).join('')}<td class="n">${fmt(S.weights[m.name])}</td><td><button class="sec sm" onclick="if(confirm('Delete ${esc(m.name)}?'))D('delete_commodity',{name:'${esc(m.name)}'})">✕</button></td></tr>`).join('')}</tbody></table></div>
+   <p class="small mute">Target achievement is value-weighted by the world average price, so missing a car matters more than missing a bushel of wheat.</p></div>`;
+  v.innerHTML=h;
+}
+function rrow(label,key,kind){const rs=S.config.rounds;return `<tr><td>${label}</td>`+[1,2,3,4].map(r=>{const x=rs[r][key];
+  if(kind==='chk')return `<td><input type="checkbox" ${x?'checked':''} onchange="D('round_cfg',{round:${r},${key}:this.checked})"></td>`;
+  return `<td><input ${kind==='num'?'type="number"':''} value="${esc(x)}" onchange="D('round_cfg',{round:${r},${key}:this.value})"></td>`}).join('')+'</tr>'}
+function saveTiers(){const a=[...document.querySelectorAll('.tt')].map(x=>+x.value/100),b=[...document.querySelectorAll('.tb')].map(x=>+x.value);D('settings',{bonus_tiers:a.map((x,i)=>[x,b[i]])})}
+function rmTier(i){const t=S.config.bonus_tiers.slice();t.splice(i,1);D('settings',{bonus_tiers:t})}
+function addTier(){D('settings',{bonus_tiers:S.config.bonus_tiers.concat([[1.0,0]])})}
+function saveW(){const w={adapt:0};document.querySelectorAll('.ww').forEach(x=>w[x.dataset.k]=+x.value/100);const s=Object.values(w).reduce((a,b)=>a+b,0);if(Math.abs(s-1)>0.001)toast('Weights add up to '+Math.round(s*100)+'% (should be 100%)',true);D('settings',{weights:w})}
+function addCountry(){const n=prompt('New country name?');if(n)D('add_country',{name:n,budget:S.config.countries[0]?S.config.countries[0].budget:1000000})}
+function addComm(){const n=prompt('New commodity name?');if(!n)return;D('add_commodity',{name:n,sector:prompt('Sector?','General')||'General',pollution:+prompt('Pollution per unit?','0')||0,price:+prompt('Default unit price for every country (edit later in Prices)?','1000')||1000,target:+prompt('Target quantity for every round?','50')||0})}
+function printCodes(){const w=window.open('','_blank');w.document.write('<title>Join codes</title><style>body{font:16px system-ui;margin:24px}.c{display:inline-block;width:260px;border:1px dashed #999;padding:12px;margin:6px}b{font-size:22px;letter-spacing:2px}</style><h2>'+esc(S.config.title)+' — join sheet</h2><p>Open '+(NET&&NET.public_url?'<b>'+NET.public_url+'</b>':(NET&&NET.ips.length?'<b>http://'+NET.ips[0]+':'+NET.port+'/</b>':'the link from the coordinator'))+' on your phone/laptop (same Wi-Fi).</p>'+S.config.countries.map(c=>`<div class="c">${esc(c.name)}<br><b>${esc(c.code)}</b></div>`).join(''));w.document.close()}
+
+// ============================================================ SCORE
+function rScore(v){
+  const RS=S.rounds.filter(r=>r.enabled).map(r=>r.round), sh=Math.round(100/RS.length);
+  let h=`<div class="card"><div class="row" style="justify-content:space-between"><h2>Final scoreboard — each round counts ${sh}%</h2><a class="btn sec" style="text-decoration:none;color:inherit" href="/api/c/export/results?t=${TOKEN}">⬇ Download results (Excel)</a></div>
+  <p class="small mute">Every closed round is graded on its own: targets achieved ${Math.round(S.config.weights.achievement*100)}% + budget ${Math.round(S.config.weights.budget*100)}% (final budget ÷ best country's final budget) + trade effectiveness ${Math.round(S.config.weights.trade*100)}%. The FINAL score is the sum of the round scores × ${sh}%. A round that is not closed yet counts 0. Weights are editable in Setup.</p>
+  <div class="scroll"><table><thead><tr><th>#</th><th>Country</th>${RS.map(r=>`<th class="n">Round ${r}</th>`).join('')}<th class="n">FINAL</th><th class="n">Targets (avg)</th><th class="n">Budget (avg)</th><th class="n">Trade (avg)</th><th class="n">Final budget</th><th class="n">Loan</th><th class="n">Interest paid</th></tr></thead><tbody>`;
+  S.scoreboard.forEach(s=>{h+=`<tr><td>${s.rank}</td><td><b>${esc(s.country)}</b></td>${RS.map(r=>`<td class="n">${s.rounds[String(r)]==null?'<span class="mute">–</span>':(s.rounds[String(r)]*100).toFixed(1)}</td>`).join('')}<td class="n"><b>${(s.total*100).toFixed(1)}</b></td><td class="n">${pct(s.achievement)}</td><td class="n">${pct(s.budget)}</td><td class="n">${pct(s.trade)}</td><td class="n">${fmt(s.budget_final)}</td><td class="n">${fmt(s.loan)}</td><td class="n">${fmt(s.interest)}</td></tr>`});
+  v.innerHTML=h+'</tbody></table></div></div>';
+}
+function rLog(v){v.innerHTML='<div class="card"><h2>Activity log</h2>'+S.log.slice().reverse().map(l=>`<div class="small"><span class="mute">${new Date(l.ts*1000).toLocaleTimeString()}</span> ${esc(l.msg)}</div>`).join('')+'</div>'}
+</script>
+</body></html>

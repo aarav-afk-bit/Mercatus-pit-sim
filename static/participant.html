@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pit Trading — Participant</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<div id="login" class="wrap" style="max-width:430px;margin-top:8vh">
+  <div class="card">
+    <h1 id="ltitle">Pit Trading Simulator</h1>
+    <p class="mute">Choose your country and enter the join code you were given.</p>
+    <p><select id="lcountry" style="width:100%"></select></p>
+    <p><input id="lcode" placeholder="Join code" style="width:100%;text-transform:uppercase" autocomplete="off"></p>
+    <p><button id="lbtn" style="width:100%">Enter the pit</button></p>
+    <p id="lerr" class="bad"></p>
+  </div>
+</div>
+
+<div id="app" style="display:none">
+  <div class="top">
+    <span class="title" id="atitle"></span><span class="who" id="awho"></span>
+    <span class="spacer"></span>
+    <span id="tabs" class="row" style="gap:6px"></span>
+    <span id="phase" class="pill"></span><span id="timer" class="timer" style="display:none"></span>
+    <button class="sec sm" id="logout">Log out</button>
+  </div>
+  <div class="wrap">
+    <div id="newsbox"></div>
+    <div id="auctionbox"></div>
+    <div id="locked" class="card" style="display:none"><h2>This round has not started</h2><p class="mute">Wait for the coordinator to release it. Your screen updates automatically.</p></div>
+
+    <div id="main" style="display:none">
+      <div class="card">
+        <div class="row" style="align-items:flex-start;justify-content:space-between">
+          <div class="budget" id="budget"></div>
+          <div id="roundinfo" class="small mute" style="max-width:380px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h2 id="tabtitle">Production plan</h2>
+          <div class="row"><span id="lockmsg" class="small"></span><button id="lockbtn">Lock production</button></div></div>
+        <div class="scroll"><table id="tbl"></table></div>
+        <p class="small mute" id="tblhelp"></p>
+      </div>
+
+      <div id="pit" style="display:none">
+        <div class="grid2" id="pitforms">
+          <div class="card"><h2>Post an offer to the pit</h2>
+            <p class="small mute">Everyone sees your offer without your name. The country that takes it is revealed to you in your trade list.</p>
+            <div class="row"><span>I give</span><input id="o_gq" type="number" min="1" style="width:90px"><select id="o_g"></select></div>
+            <div class="row" style="margin-top:6px"><span>I want</span><input id="o_wq" type="number" min="1" style="width:90px"><select id="o_w"></select></div>
+            <p><button id="o_btn">Post offer</button></p>
+            <div id="myoffers"></div>
+          </div>
+          <div class="card"><h2>Propose a deal to a country</h2>
+            <p class="small mute">Direct deal, as if you had walked up to them in the pit.</p>
+            <div class="row"><span>To</span><select id="p_to"></select></div>
+            <div class="row" style="margin-top:6px"><span>I give</span><input id="p_gq" type="number" min="1" style="width:90px"><select id="p_g"></select></div>
+            <div class="row" style="margin-top:6px"><span>I want</span><input id="p_wq" type="number" min="1" style="width:90px"><select id="p_w"></select></div>
+            <p><button id="p_btn">Send proposal</button></p>
+            <div id="props"></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card" id="boardcard"><h2>The pit — open offers</h2><div id="board"></div></div>
+          <div class="card" style="grid-column:1/-1"><h2>Trade log</h2><p class="small mute" id="logmsg"></p><div id="mytrades"></div></div>
+        </div>
+      </div>
+
+      <div id="results" class="card" style="display:none"></div>
+      <div id="rank" class="card" style="display:none"></div>
+    </div>
+  </div>
+</div>
+<div id="toastbox"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const fmt=n=>(n==null||isNaN(n))?'–':Math.round(n).toLocaleString('en-IN');
+const pct=x=>Math.round((x||0)*100)+'%';
+let TOKEN=localStorage.getItem('pit_token'), ST=null, SELR=null, dirty=false, saveT=null, tblKey='', seenNews=JSON.parse(localStorage.getItem('pit_news')||'[]'), offset=0;
+function toast(m,err){const t=document.createElement('div');t.className='toast'+(err?' err':'');t.textContent=m;$('#toastbox').appendChild(t);setTimeout(()=>t.remove(),err?5000:2600)}
+async function api(path,body){
+  const o={headers:{'Content-Type':'application/json','X-Token':TOKEN||''}};
+  if(body!==undefined){o.method='POST';o.body=JSON.stringify(body)}
+  const r=await fetch(path,o); let j={}; try{j=await r.json()}catch(e){}
+  if(r.status==401&&TOKEN){logout();throw new Error('Session expired')}
+  if(!r.ok) throw new Error(j.error||j.detail||('Error '+r.status));
+  return j;
+}
+async function act(path,body,okmsg){try{const j=await api(path,body);if(okmsg)toast(okmsg);await poll();return j}catch(e){toast(e.message,true)}}
+
+// ---------- login
+(async()=>{
+  const j=await (await fetch('/api/countries')).json();
+  $('#ltitle').textContent=j.title; document.title=j.title;
+  $('#lcountry').innerHTML='<option value="">Select your country…</option>'+j.countries.map(c=>`<option>${c}</option>`).join('');
+  if(TOKEN) start();
+})();
+$('#lbtn').onclick=async()=>{
+  try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country:$('#lcountry').value,code:$('#lcode').value})});
+    const j=await r.json(); if(!r.ok) throw new Error(j.detail||j.error);
+    TOKEN=j.token; localStorage.setItem('pit_token',TOKEN); start();}catch(e){$('#lerr').textContent=e.message}
+};
+$('#lcode').onkeydown=e=>{if(e.key==='Enter')$('#lbtn').click()};
+function logout(){localStorage.removeItem('pit_token');TOKEN=null;location.reload()}
+$('#logout').onclick=logout;
+function start(){$('#login').style.display='none';$('#app').style.display='block';poll();setInterval(poll,1500);setInterval(tickTimer,500)}
+
+// ---------- polling
+let polling=false;
+async function poll(){
+  if(!TOKEN||polling)return; polling=true;
+  try{ST=await api('/api/p/state'+(SELR?('?round='+SELR):''));offset=ST.server_time-Date.now()/1000;render()}catch(e){console.error('poll/render:',e.message,e.stack)}
+  polling=false;
+}
+function tickTimer(){
+  if(!ST)return; const ri=ST.rounds.find(r=>r.round===ST.sel.round); const el=$('#timer');
+  if(!ri||!ri.phase_end||!['production','trading'].includes(ri.phase)){el.style.display='none';return}
+  const left=Math.max(0,Math.round(ri.phase_end-(Date.now()/1000+offset)));
+  el.style.display='';el.textContent=(left<=0?"Time's up":Math.floor(left/60)+':'+String(left%60).padStart(2,'0'));el.classList.toggle('low',left<=60);
+}
+
+// ---------- render
+function render(){
+  const s=ST.sel; SELR=s.round;
+  $('#atitle').textContent=ST.title; $('#awho').textContent=ST.country+(ST.team?' · '+ST.team:'');
+  $('#tabs').innerHTML=ST.rounds.map(r=>`<button class="tab ${r.round===s.round?'on':''} ${(!r.enabled||r.phase==='locked')&&r.round!==s.round?'dis':''}" data-r="${r.round}">R${r.round}</button>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(b=>b.onclick=()=>{const r=ST.rounds[+b.dataset.r-1];if(!r.enabled||r.phase==='locked'){toast('That round is not open yet');return}SELR=+b.dataset.r;tblKey='';poll()});
+  const ph=$('#phase'); ph.textContent=({locked:'Not started',news:'News',auction:'Patent auction',production:'Production',trading:'Trading — pit open',closed:'Closed'})[s.phase]; ph.className='pill '+s.phase;
+  tickTimer();
+  renderNews();renderAuction();
+  if(s.phase==='locked'){$('#locked').style.display='';$('#main').style.display='none';return}
+  $('#locked').style.display='none';$('#main').style.display='';
+  $('#roundinfo').innerHTML=`<b>${s.title}</b><br>`+(s.phase==='auction'?'Patent auction: sealed bids. Tick the patents you want to take part in, write your bid and submit. Winning bids are deducted from your budget.':s.phase==='news'?'News phase: read the news below. Production opens shortly.':s.phase==='production'?'Fill in how many units to produce of the commodities your country can make. You pay the unit price for every unit. Everything else you must get by trading.':s.phase==='trading'?'Production is locked. Trade with other countries to reach your targets.':s.phase==='closed'?'Round finished — final results below.':'')
+    +(s.pollution_active?`<br><span class="warn">Sustainability: unit prices include a carbon cost of ${fmt(s.penalty_per_unit)} per pollution point, so polluting goods cost more to make.</span>`:'')
+    +(ST.validation&&s.phase==='trading'?'<br>Trades are confirmed by the coordinator before they count.':'');
+  buildTable(); updateTable(); renderLock(); renderPit(); renderResults(); renderRank();
+}
+let AUC_SIG='';
+function renderAuction(){
+  const s=ST.sel,box=$('#auctionbox'),a=s.auction;
+  if(!a||s.phase==='locked'){box.innerHTML='';AUC_SIG='';return}
+  const sig=JSON.stringify([a,s.phase,s.budget&&s.budget.available]);
+  if(sig===AUC_SIG)return;
+  if(box.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'&&document.activeElement.type==='number')return;
+  AUC_SIG=sig;
+  let h=`<div class="card"><h2>🔨 Patent auction — sealed bids</h2><p class="small mute">${a.open?'Closed auction: nobody sees anyone else\'s bid. Tick a patent to take part, write your bid in the box and press Submit. You can change your bid until the coordinator closes the auction. A winning bid is cut from your own budget.':'The auction is closed.'}${s.budget?` Available budget: <b>${fmt(s.budget.available)}</b>`:''}</p>`;
+  a.patents.forEach(p=>{
+    const lock=!a.open||p.status!=='open';
+    h+=`<div class="offer" style="align-items:center"><div class="what"><label><input type="checkbox" id="ap${p.id}" ${p.my_bid?'checked':''} ${lock?'disabled':''} onchange="document.getElementById('ab${p.id}').disabled=!this.checked"> <b>${esc(p.name)}</b></label>${p.desc?`<div class="small">${esc(p.desc)}</div>`:''}${p.min_bid?`<div class="small mute">Minimum bid ${fmt(p.min_bid)}</div>`:''}</div>
+      <div class="nowrap">${p.status==='allotted'?(p.mine?`<span class="pill tag-ok">You won this patent</span>`:`<span class="pill">Allotted to ${esc(p.winner)}</span>`):`<input type="number" min="1" id="ab${p.id}" placeholder="Your bid" value="${p.my_bid||''}" style="width:130px" ${(!p.my_bid||lock)?'disabled':''}> <button class="sm" ${lock?'disabled':''} onclick="submitBid(${p.id})">Submit</button>`}</div></div>`;
+  });
+  box.innerHTML=h+'</div>';
+}
+async function submitBid(id){const on=$('#ap'+id).checked,amt=on?+$('#ab'+id).value:0;if(on&&!(amt>0)){toast('Write your bid in the box',true);return}AUC_SIG='';await act('/api/p/bid',{patent:id,amount:amt},on?'Bid saved':'Bid withdrawn')}
+function renderNews(){
+  const s=ST.sel; let h='';
+  s.news.slice().reverse().forEach(n=>{
+    h+=`<div class="news"><h3>📰 ${esc(n.headline)}</h3><div>${esc(n.body)}</div>`+
+      '</div>';
+    if(!seenNews.includes(n.id)){seenNews.push(n.id);localStorage.setItem('pit_news',JSON.stringify(seenNews));popup(n)}
+  });
+  $('#newsbox').innerHTML=h;
+}
+function popup(n){
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="box"><h2>📰 NEWS FLASH</h2><h3>${esc(n.headline)}</h3><p>${esc(n.body)}</p>`+
+   '<p><button>OK</button></p></div>';
+  m.querySelector('button').onclick=()=>m.remove();document.body.appendChild(m);
+}
+const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function canEdit(){return ST.sel.phase==='production'&&!ST.sel.locked}
+function buildTable(){
+  const s=ST.sel; const key=s.round+'|'+s.phase+'|'+s.pollution_active+'|'+s.rows.map(r=>r.commodity+(r.can_make?'+':'-')).join(',');
+  if(key===tblKey) return; tblKey=key;
+  const trade=s.phase!=='production';
+  let h='<thead><tr><th>Commodity</th><th class="n">Unit price</th>'+(s.pollution_active?'<th class="n">Pollution / unit</th>':'')+
+    '<th class="n">Qty to produce</th><th class="n">Target</th>'+(trade?'<th class="n">Received</th><th class="n">Given</th><th class="n">Holding</th>':'')+'<th class="n">Target met</th><th></th></tr></thead><tbody>';
+  s.rows.forEach((r,i)=>{h+=`<tr id="tr${i}"><td><b>${esc(r.commodity)}</b><div class="small mute">${esc(r.sector)}</div></td><td class="n" id="pr${i}"></td>`+(s.pollution_active?`<td class="n" id="po${i}"></td>`:'')+
+    (r.can_make?`<td style="width:120px"><input class="qty" type="number" min="0" step="1" id="q${i}" data-i="${i}"></td>`:`<td class="n mute small" style="width:120px">trade only</td>`)+`<td class="n" id="tg${i}"></td>`+(trade?`<td class="n" id="rc${i}"></td><td class="n" id="gv${i}"></td><td class="n" id="fn${i}"></td>`:'')+
+    `<td class="n" id="mt${i}"></td><td id="st${i}"></td></tr>`});
+  h+='<tr><td colspan="99" id="tfoot"></td></tr></tbody>'; $('#tbl').innerHTML=h;
+  s.rows.forEach((r,i)=>{const el=$('#q'+i);if(!el)return;el.oninput=()=>{dirty=true;recalc();clearTimeout(saveT);saveT=setTimeout(saveQty,500)};el.onblur=()=>{if(dirty){clearTimeout(saveT);saveQty()}}});
+}
+function localQty(){return ST.sel.rows.map((r,i)=>{const el=$('#q'+i);const v=el?parseInt(el.value,10):NaN;return isNaN(v)||v<0?0:v})}
+async function saveQty(){
+  const q={};ST.sel.rows.forEach((r,i)=>q[r.commodity]=localQty()[i]);
+  try{await api('/api/p/qty',{round:ST.sel.round,qty:q});dirty=false}catch(e){toast(e.message,true);dirty=false;poll()}
+}
+function updateTable(){
+  const s=ST.sel, trade=s.phase!=='production', ed=canEdit(), active=document.activeElement;
+  s.rows.forEach((r,i)=>{
+    const el=$('#q'+i); if(el){ if(!(active===el||dirty)) el.value=r.qty; el.disabled=!ed; }
+    let pr=r.can_make?fmt(r.price):'<span class="mute">—</span>'; if(r.can_make&&r.prev_price!=null&&r.prev_price!==r.price){const up=r.price>r.prev_price;pr+=` <span class="small ${up?'bad':'ok'}">${up?'▲':'▼'}${fmt(Math.abs(r.price-r.prev_price))}</span>`}
+    $('#pr'+i).innerHTML=pr; if(s.pollution_active)$('#po'+i).textContent=r.can_make?r.pollution:'';
+    $('#tg'+i).textContent=fmt(r.target);
+    if(trade){$('#rc'+i).textContent=fmt(r.recv);$('#gv'+i).textContent=fmt(r.given);$('#fn'+i).innerHTML='<b>'+fmt(r.final)+'</b>'+(r.reserved?` <span class="small mute">(${fmt(r.reserved)} pending)</span>`:'')}
+    $('#mt'+i).innerHTML=`<div class="bar"><i style="width:${Math.round(r.met_pct*100)}%;background:${r.met_pct>=1?'var(--ok)':'var(--warn)'}"></i></div>`;
+    const stt=trade?r:{...r,final:localQty()[i]};
+    const fin=trade?r.final:localQty()[i];
+    let tag='';if(r.target>0){tag=fin>=r.target?`<span class="pill tag-ok">✔ met</span>`:`<span class="pill tag-warn">short ${fmt(r.target-fin)}</span>`}
+    if(fin<0)tag='<span class="pill tag-bad">over-traded</span>';
+    $('#st'+i).innerHTML=tag;
+  });
+  recalc();
+}
+function recalc(){
+  const s=ST.sel,b=s.budget; if(!b)return;
+  const q=localQty(); let used=0,poll=0;
+  s.rows.forEach((r,i)=>{used+=q[i]*(r.price||0);if(s.pollution_active)poll+=q[i]*(r.pollution||0)});
+  const editing=s.phase==='production'; if(!editing){used=b.production;poll=s.pollution_total}
+  const pen=0;
+  const spend=used+pen, left=b.available-spend, loan=Math.max(0,-left), interest=Math.round(loan*ST.loan_rate);
+  // achievement (client estimate while typing)
+  let fn=0;
+  const H=s.rows.map((r,i)=>editing?q[i]:r.final);
+  // value-weighted achievement is computed server side; show it when not editing, estimate by units otherwise
+  $('#budget').innerHTML=
+   `<div class="l">Budget available</div><div class="v big">${fmt(b.available)}</div>`+
+   (b.repay>0?`<div class="l small">  incl. loan repayment (principal ${fmt(b.repay_principal)} + interest ${fmt(b.repay_interest)})</div><div class="v small bad">−${fmt(b.repay)}</div>`:'')+
+   (b.adjust?`<div class="l small">  coordinator adjustment</div><div class="v small">${b.adjust>0?'+':''}${fmt(b.adjust)}</div>`:'')+
+   `<div class="l">Used (production cost)</div><div class="v">${fmt(spend)}</div>`+
+   `<div class="l">Left</div><div class="v ${left<0?'bad':'ok'}">${fmt(left)}</div>`+
+   `<div class="l">Bonus (${b.bonus_final?'earned':'projected'} for next round)</div><div class="v">${s.bonus_on?fmt(b.bonus):'n/a this round'}</div>`+
+   `<div class="l">Over budget → loan @ ${Math.round(ST.loan_rate*100)}%</div><div class="v ${loan?'bad':''}">${loan?fmt(loan):'none'}</div>`+
+   (loan?`<div class="l small">  interest ${fmt(interest)} · repay next round</div><div class="v small bad">${fmt(loan+interest)}</div>`:'')+
+   (ST.loan_cap!=null&&loan>ST.loan_cap?`<div class="l bad small">Loan limit is ${fmt(ST.loan_cap)} — reduce production</div><div></div>`:'');
+  $('#tfoot').innerHTML=`<b>Target achievement (value-weighted): ${pct(b.achievement)}</b>${editing?' <span class="mute small">— after production only: '+pct(b.own_achievement)+'</span>':''}`;
+}
+function renderLock(){
+  const s=ST.sel,b=$('#lockbtn');
+  $('#tabtitle').textContent=s.phase==='production'?'Production plan — fill your budget':'Your holdings';
+  if(s.phase!=='production'){b.style.display='none';$('#lockmsg').textContent=s.phase==='trading'?'Production locked':'';$('#tblhelp').textContent='';return}
+  b.style.display='';b.textContent=s.locked?'Unlock to edit':'Lock production';b.className=s.locked?'sec':'ok';
+  $('#lockmsg').innerHTML=s.locked?'<span class="ok">✔ Locked in — waiting for the pit to open</span>':'<span class="warn">Not locked yet</span>';
+  $('#tblhelp').textContent='Your country can only produce the rows with a quantity box. Other commodities must be obtained by trading in the pit. Quantities save automatically. Lock production when you are happy; the coordinator opens the pit when everyone is ready.';
+  b.onclick=()=>{
+    const q={};s.rows.forEach((r,i)=>q[r.commodity]=localQty()[i]);
+    if(!s.locked&&s.budget&&false)return;
+    act('/api/p/lock',{round:s.round,lock:!s.locked,qty:s.locked?undefined:q},s.locked?'Unlocked':'Production locked').then(()=>{dirty=false});
+  };
+}
+function opts(list,sel){return list.map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('')}
+let pitKey='';
+function renderPit(){
+  const s=ST.sel, el=$('#pit');
+  el.style.display=(s.phase==='trading'||s.trades.length)?'':'none'; if(el.style.display==='none')return;
+  const active=s.phase==='trading';
+  const pt=!!ST.participant_trading;
+  $('#pitforms').style.display=pt?'':'none'; $('#boardcard').style.display=pt?'':'none';
+  $('#logmsg').textContent=pt?'':'Trade out loud in the pit. The coordinator records each deal and it appears here.';
+  if(!pt){renderTrades(s);return}
+  ['#o_btn','#p_btn'].forEach(x=>$(x).disabled=!active);
+  const k=ST.commodities.join(',')+ST.countries.join(',');
+  if(k!==pitKey){pitKey=k;['#o_g','#o_w','#p_g','#p_w'].forEach(x=>$(x).innerHTML=opts(ST.commodities));$('#p_to').innerHTML=opts(ST.countries);$('#o_w').selectedIndex=1;$('#p_w').selectedIndex=1}
+  $('#o_btn').onclick=()=>act('/api/p/offer',{round:s.round,give:$('#o_g').value,give_qty:+$('#o_gq').value,want:$('#o_w').value,want_qty:+$('#o_wq').value},'Offer posted');
+  $('#p_btn').onclick=()=>act('/api/p/propose',{round:s.round,to:$('#p_to').value,give:$('#p_g').value,give_qty:+$('#p_gq').value,want:$('#p_w').value,want_qty:+$('#p_wq').value},'Proposal sent');
+  const held=Object.fromEntries(s.rows.map(r=>[r.commodity,r.free]));
+  $('#myoffers').innerHTML=s.my_offers.length?'<h3>My open offers</h3>'+s.my_offers.map(o=>`<div class="offer"><div class="what">Give <b>${fmt(o.give_qty)} ${esc(o.give)}</b> ⇄ want <b>${fmt(o.want_qty)} ${esc(o.want)}</b></div><button class="sec sm" onclick="act('/api/p/offer/${o.id}/cancel',{})">Cancel</button></div>`).join(''):'';
+  $('#board').innerHTML=s.offers.length?s.offers.slice().reverse().map(o=>{const can=active&&(held[o.want]||0)>=o.want_qty;
+    return `<div class="offer"><div class="what">Offering <b>${fmt(o.give_qty)} ${esc(o.give)}</b> for <b>${fmt(o.want_qty)} ${esc(o.want)}</b></div>
+    <button class="sm" ${can?'':'disabled'} title="${can?'':'You do not hold enough '+esc(o.want)}" onclick="take(${o.id})">Take deal</button></div>`}).join(''):'<p class="mute">No open offers right now.</p>';
+  let ph='';
+  if(s.prop_in.length){ph+='<h3>Incoming proposals</h3>'+s.prop_in.map(p=>`<div class="offer"><div class="what"><b>${esc(p.frm)}</b> gives <b>${fmt(p.give_qty)} ${esc(p.give)}</b> for your <b>${fmt(p.want_qty)} ${esc(p.want)}</b> <span class="pill ${p.status==='pending'?'tag-warn':p.status==='accepted'?'tag-ok':''}">${p.status}</span></div>`+
+    (p.status==='pending'&&active?`<button class="ok sm" onclick="act('/api/p/proposal/${p.id}/accept',{},'Deal done')">Accept</button><button class="sec sm" onclick="act('/api/p/proposal/${p.id}/decline',{})">Decline</button>`:'')+'</div>').join('')}
+  if(s.prop_out.length){ph+='<h3>My proposals</h3>'+s.prop_out.map(p=>`<div class="offer"><div class="what">To <b>${esc(p.to)}</b>: give ${fmt(p.give_qty)} ${esc(p.give)} for ${fmt(p.want_qty)} ${esc(p.want)} <span class="pill ${p.status==='accepted'?'tag-ok':p.status==='pending'?'tag-warn':''}">${p.status}</span></div>`+(p.status==='pending'?`<button class="sec sm" onclick="act('/api/p/proposal/${p.id}/cancel',{})">Cancel</button>`:'')+'</div>').join('')}
+  $('#props').innerHTML=ph;
+  renderTrades(s);
+}
+function renderTrades(s){
+  $('#mytrades').innerHTML=s.trades.length?s.trades.map(t=>`<div class="offer"><div class="what">#${t.id} with <b>${esc(t.partner)}</b>: gave ${fmt(t.i_give_qty)} ${esc(t.i_give)}, got ${fmt(t.i_get_qty)} ${esc(t.i_get)}<div class="small mute">${esc(t.source)}${t.note?' · '+esc(t.note):''}</div></div><span class="pill ${t.status==='executed'?'tag-ok':t.status==='pending'?'tag-warn':'tag-bad'}">${t.status==='pending'?'awaiting coordinator':t.status}</span></div>`).join(''):'<p class="mute">No trades yet.</p>';
+}
+async function take(id){const j=await act('/api/p/offer/'+id+'/take',{});if(j)toast(j.pending?'Deal made — awaiting coordinator confirmation':'Deal done!')}
+function renderResults(){
+  const s=ST.sel,b=s.budget,el=$('#results'); if(s.phase!=='closed'){el.style.display='none';return}
+  el.style.display='';
+  el.innerHTML=`<h2>Round ${s.round} result</h2><div class="row" style="gap:28px">
+   <div><div class="mute small">Target achievement</div><div style="font-size:26px;font-weight:800">${pct(b.achievement)}</div></div>
+   <div><div class="mute small">Bonus earned</div><div style="font-size:26px;font-weight:800">${fmt(b.bonus)}</div></div>
+   <div><div class="mute small">Loan taken</div><div style="font-size:26px;font-weight:800" class="${b.loan?'bad':''}">${fmt(b.loan)}</div></div>
+   <div><div class="mute small">Carried to next round</div><div style="font-size:26px;font-weight:800">${fmt(b.carried)}</div></div></div>`+
+   (b.loan?`<p class="small bad">You must repay ${fmt(b.loan_repay_next)} (loan ${fmt(b.loan)} + ${Math.round(ST.loan_rate*100)}% interest ${fmt(b.loan_interest)}) at the start of the next round.</p>`:'');
+}
+function renderRank(){
+  const el=$('#rank'); if(!ST.rankings){el.style.display='none';return} el.style.display='';
+  el.innerHTML='<h2>Leaderboard</h2><table><tr><th>#</th><th>Country</th><th class="n">Score</th></tr>'+ST.rankings.map(r=>`<tr ${r.country===ST.country?'style="background:#eef4ff;font-weight:700"':''}><td>${r.rank}</td><td>${esc(r.country)}</td><td class="n">${(r.total*100).toFixed(1)}</td></tr>`).join('')+'</table>';
+}
+</script>
+</body></html>
