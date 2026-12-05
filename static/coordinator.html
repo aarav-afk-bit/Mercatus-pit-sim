@@ -294,6 +294,7 @@ async function lockPrices(l){if(!l&&!confirm('Unlock prices? Changing prices mid
 async function setPrice(el){await D('prices',{round:S.round,grid:{[el.dataset.c]:{[el.dataset.m]:+el.value}}})}
 async function quickPrice(){const m=$('#qc').value,k=$('#qk').value,f=1+(+$('#qp').value)/100,P=S.config.prices[String(S.round)],grid={};
   cn().forEach(c=>{if(k!=='*'&&k!==c)return;grid[c]={};mn().forEach(x=>{if(m==='(all commodities)'||m===x)grid[c][x]=Math.round(P[c][x]*f)})});await D('prices',{round:S.round,grid},'Prices updated')}
+function restoreB(inp){const f=inp.files[0];if(!f)return;if(!confirm('Replace the whole current game with this backup?'))return;const rd=new FileReader();rd.onload=()=>D('restore',{json:rd.result},'Backup restored');rd.readAsText(f)}
 function importX(inp){const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=async()=>{const b64=rd.result.split(',')[1];const j=await D('import',{b64});if(j&&j.notes)alert(j.notes.join('\n'))};rd.readAsDataURL(f)}
 
 // ============================================================ SETUP
@@ -315,6 +316,8 @@ function rSetup(v){
    <table class="ed">${c.bonus_tiers.map((t,i)=>`<tr><td><input type="number" step="5" value="${t[0]*100}" onchange="saveTiers()" class="tt"> %</td><td><input type="number" value="${t[1]}" onchange="saveTiers()" class="tb"></td><td><button class="sec sm" onclick="rmTier(${i})">✕</button></td></tr>`).join('')}</table><button class="sec sm" onclick="addTier()">+ tier</button>
    <h3 style="margin-top:12px">Final score weights</h3><div class="row small">${[['achievement','Targets'],['budget','Budget'],['trade','Trade']].map(w=>`${w[1]} <input type="number" step="5" style="width:64px" value="${Math.round(c.weights[w[0]]*100)}" onchange="saveW()" class="ww" data-k="${w[0]}">%`).join(' ')}</div>
   </div>
+  <div class="card"><h2>Backup of the whole game</h2><p class="small mute">If the game is hosted on a free server, the server can lose its data when it restarts. Download a backup after every round (all budgets, trades, prices, players); to recover, upload the file here.</p>
+   <div class="row"><a class="btn" style="text-decoration:none" href="/api/c/export/backup?t=${TOKEN}">⬇ Download backup</a><label class="btn sec" style="cursor:pointer">⬆ Restore from backup<input type="file" accept=".json" style="display:none" onchange="restoreB(this)"></label></div></div>
   <div class="card"><h2>Rounds</h2><div class="scroll"><table class="ed"><thead><tr><th></th>${[1,2,3,4].map(r=>`<th>R${r}</th>`).join('')}</tr></thead><tbody>
    ${rrow('Title','title','text')}${rrow('Carbon cost on (adds to unit cost)','pollution_active','chk')}${rrow('Carbon cost per pollution point, per unit made','penalty_per_unit','num')}${rrow('Bonus awarded after round','bonus_on','chk')}${rrow('Extra funding at round start','topup','num')}${rrow('Round has news flashes','news_round','chk')}</tbody></table></div>
    <p class="small mute">Round 2 default extra funding of 200,000 comes from your Boreas sheet (budget opening of Round 2 = carried budget + 200,000). Set it to 0 if that was not intended.</p>

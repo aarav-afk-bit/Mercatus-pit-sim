@@ -103,7 +103,7 @@ $('#lbtn').onclick=async()=>{
 $('#lcode').onkeydown=e=>{if(e.key==='Enter')$('#lbtn').click()};
 function logout(){localStorage.removeItem('pit_token');TOKEN=null;location.reload()}
 $('#logout').onclick=logout;
-function start(){$('#login').style.display='none';$('#app').style.display='block';poll();setInterval(poll,1500);setInterval(tickTimer,500)}
+function start(){$('#login').style.display='none';$('#app').style.display='block';poll();setInterval(poll,2500);setInterval(tickTimer,500)}
 
 // ---------- polling
 let polling=false;

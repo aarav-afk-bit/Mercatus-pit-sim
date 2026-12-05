@@ -1,3 +1,4 @@
+import json
 import os, secrets, time, asyncio, socket
 from fastapi import FastAPI, Request, HTTPException, Header, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -374,6 +375,12 @@ async def c_do(action: str, request: Request, x_token: str = Header(None)):
     A = admin_ops
     if action == "release": G.release_round(d["round"])
     elif action == "open_trading": G.open_trading(d["round"])
+    elif action == "restore":
+        S = json.loads(d["json"])
+        if not isinstance(S, dict) or "config" not in S or "game" not in S:
+            raise GameError("That is not a Mercatus backup file")
+        with G.lock:
+            G.S = S; G._migrate(); G.bump()
     elif action == "patents": G.set_patents(d["rows"])
     elif action == "allot_patent": G.allot_patent(d["id"], d["country"], d["price"])
     elif action == "unallot_patent": G.unallot_patent(d["id"])
@@ -445,6 +452,10 @@ def c_export(what: str, request: Request, t: str = Query(None)):
     need_c(request, t)
     if what == "setup":
         data = admin_ops.export_setup(G); name = "pit_setup.xlsx"
+    elif what == "backup":
+        with G.lock:
+            data = json.dumps(G.S).encode(); name = "mercatus_backup.json"
+        return Response(data, media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}"'})
     elif what == "results":
         data = admin_ops.export_results(G); name = "pit_results.xlsx"
     else:
